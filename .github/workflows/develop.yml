@@ -16,6 +16,6 @@ concurrency:
 
 jobs:
   build:
-    uses: JorgeCostaMacia/github-workflows/.github/workflows/dotnet-build-nuget.yml@v1
+    uses: JorgeCostaMacia/github-workflows/.github/workflows/dotnet-build-nuget.yml@v3
     with:
       solution: bus-rabbitmq-dotnet.slnx
