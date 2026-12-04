@@ -1,0 +1,63 @@
+name: spec-plan
+version: 1
+description: Lean behavior specs, then one plan.md that is also the task list, implemented one phase per pull request
+artifacts:
+  - id: specs
+    generates: "specs/**/*.md"
+    description: Lean behavior specs, one per capability
+    template: spec.md
+    instruction: |
+      Before you write any artifact of a new change, create the branch of phase 1, as the workflow in the repository's AGENTS.md says. The last commit of phase 1 holds the change. Unless the person already agreed the contracts and the phases (create-plan asks first), show them in a few lines the contracts that the change creates, changes or removes and the phases that you propose. Wait for their answer and adjust. Write only after they agree.
+
+      Observable behavior only, as the `context` of `openspec/config.yaml` defines it: the HTTP API and the messages of a service, the screens of an app, the public API of a library. Do not name internal classes, libraries or implementation steps. In a library, the public types and members are its behavior.
+
+      - Reuse the capability paths that `openspec list --specs` lists. Name a new capability after a lasting behavior (`order-refunds`), never after the task (`add-refund-button`).
+      - One behavior per requirement. Add scenarios only for distinct edge cases.
+      - Each scenario is one line under `#### Scenario:`: `- GIVEN <context>, WHEN <action>, THEN <outcome>`. Use concrete values (ids, inputs, outputs) that a test can take as its expected values.
+      - MODIFIED copies the whole existing requirement, with every scenario, and then changes it.
+      - A new capability starts with `## Purpose`: one or two sentences, 50 characters or more. A delta for an existing capability has no Purpose.
+      - When the change alters no observable behavior (a refactor, tooling, docs), write no spec. Set `skip_specs: true` in the change's `.openspec.yaml` instead.
+      - If the repository's `AGENTS.md` names another language for its docs, use it. Otherwise write in English.
+    requires: []
+
+  - id: plan
+    generates: plan.md
+    description: Goal, decisions and vertical phases with the contracts, tests and tasks that implement the specs
+    template: plan.md
+    instruction: |
+      Plan how to implement the specs. Keep it short: the person reviews it together with the specs.
+
+      - Frontmatter: fill `name`, `description`, `created_at` and `story` (the link to the issue or backlog story, or `none`). Fill `created_by` with the tool, the model, its version and the reasoning effort of the agent that writes the plan.
+      - Goal: one to three sentences. Why the change is necessary, and what it changes for the people or systems that use the repository.
+      - Decisions: choices and assumptions that the request does not state, one line each. Name the discarded alternative when it is not obvious. End with what is out of scope.
+      - Phases: one phase for each part of the change that is worth having alone, even if the rest were never built. Parts that are only valuable together form one phase. Each phase is a vertical slice through every layer and repository that it needs (contract, logic, persistence and UI together). It builds and passes its checks alone, and it never leaves the system in a wrong business state. Phase 1 delivers something a person can run or see. A phase that lives in another repository says so in its title.
+      - Contracts: public signatures only, in the language of each one. Group them by type: API endpoints and payloads, domain, application services, ports and repositories, events and messages, database schema, UI copy. Leave out the types that do not change, and constructor dependencies.
+      - Tests: the test strategy of the phase, with as few tests as possible. One acceptance test for each user goal through the public API or UI. Unit tests for the rules, with cases from equivalence partitions and boundary values. Contract tests between repositories instead of end-to-end tests. Never prove the same behavior twice at different levels. List each suite with the behaviors that it covers, not every test case.
+      - Tasks: a task that follows an existing pattern names the file to copy it from. Each phase ends with the verification task of the template.
+      - Only phase tasks are checkboxes: every `- [ ]` in this file counts as a task.
+      - If the repository's `AGENTS.md` names another language for its docs, use it. Otherwise write in English.
+      - When the plan is written, run `openspec validate <change-id> --strict` and fix what it reports.
+      - For a plan with more than one phase, first give the specs and the plan to a new read-only subagent that did not write them. It checks that every behavior has a phase and a test, that the phases are in dependency order and each one works alone, and that the contracts agree with each other. It answers OK or a list of concerns. Fix what is clear, and show the person the rest.
+      - Then show the person the specs and the plan, and wait for their approval.
+    requires:
+      - specs
+
+apply:
+  requires: [plan]
+  tracks: plan.md
+  instruction: |
+    One run implements one phase: the first phase with unchecked tasks. The next phase starts only when the person asks for it.
+
+    1. Branch: phase 1 continues on the branch where the change was written. A later phase starts after the pull request of the previous phase is merged, on a new branch from the base branch that the workflow in the repository's AGENTS.md names. If that pull request is not merged yet, stop and tell the person.
+    2. Test list: list the tests that the phase needs, with the name and the level of each (acceptance, unit, contract). Show the list and wait until the person approves it.
+    3. Test first: write one failing test, then the least code that makes it pass, then the next test. Take each expected value from a spec scenario or the plan, never from a run of the code. Refactor only when the tests pass. Commit a refactor apart from new behavior. The plan goes in the last commit of the phase.
+    4. Stop and ask the person when one of these happens:
+       - A design decision is not in the plan.
+       - The work seems to need something that the plan does not include.
+       - You must change, skip or delete a test.
+       - Two attempts to make a test pass have failed.
+       - One step grows beyond about 50 lines or 3 files.
+    5. End of the phase: run the build, the format check and the tests, and fix what fails. Tick the checkboxes of the phase's tasks. Add or update `implemented_by` (the same shape as `created_by`) and `last_implementation_at` in the frontmatter, and rewrite the Next step.
+    6. Last phase only, before the commit: if some phases live in other repositories, check that their pull requests are merged before you archive. Then run `openspec validate <change-id> --strict`, and archive the change (`openspec archive <change-id> --yes`).
+    7. Commit as the repository's commit conventions say, with plan.md (or the archived change) in the commit. Propose the title of the pull request, with up to two alternatives, and let the person choose. Open the pull request for the phase, with a link to the story of the plan. The pull request of the last phase says `Closes #<story>`; when its base is not the default branch, tell the person to close the story after the merge.
+    8. Stop, and tell the person what the phase delivered, what you checked and what you decided alone.

@@ -1,0 +1,30 @@
+# Pull request: the checks of every pull request to main or to a release/<major>.x branch, from the shared workflows
+# of github-workflows.
+# git-workflow: the title is a Conventional Commit, because the squash turns it into the commit on main.
+# build: the gate of dotnet-build-nuget: the convention guards, build, format check, test and pack, no publish.
+name: Pull request
+
+on:
+  pull_request:
+    branches: [main, 'release/*.x']
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pull-request-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  git-workflow:
+    uses: JorgeCostaMacia/github-workflows/.github/workflows/github-pull-request.yml@v4
+
+  build:
+    uses: JorgeCostaMacia/github-workflows/.github/workflows/dotnet-build-nuget.yml@v4
+    with:
+      solution: bus-rabbitmq-dotnet.slnx
+      # Both targets build and test: the net10.0 tests need the .NET 10 runtime, which its SDK brings.
+      dotnet-version: |
+        10.0.x
+        11.0.x

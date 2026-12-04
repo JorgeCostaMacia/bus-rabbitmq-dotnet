@@ -3,6 +3,8 @@ using JorgeCostaMacia.Bus.RabbitMQ.Tests.Support;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using CommandErrorHandlerBase = JorgeCostaMacia.Bus.RabbitMQ.Domain.Commands.Errors.CommandErrorHandlerBase<
     JorgeCostaMacia.Bus.RabbitMQ.Tests.Support.TestCommand,
     JorgeCostaMacia.Bus.RabbitMQ.Tests.Support.TestCommandHandler>;
@@ -182,6 +184,29 @@ public sealed class BusContextTests
         Assert.Equal(ServiceLifetime.Scoped, errorHandler.Lifetime);
         ServiceDescriptor faultHandler = Assert.Single(services, e => e.ServiceType == typeof(EventFaultHandlerBase));
         Assert.Equal(ServiceLifetime.Scoped, faultHandler.Lifetime);
+    }
+
+    [Fact]
+    public void AddEventSubscriber_TheFaultHandlerRegistration_BuildsAFaultHandler()
+    {
+        // the factory runs only when a delivery breaks, so it is resolved here over the producer and a logger.
+        ServiceCollection services = new ServiceCollection();
+
+        services.AddBusContext(
+            Configuration(),
+            producer => producer.AddEvent<TestEvent>("orders.created"),
+            consumer => consumer.AddEventSubscriber<TestEvent, TestEventSubscriber>(
+                "billing.on.orders.created.subscriber"));
+
+        ServiceDescriptor faultHandler = Assert.Single(services, e => e.ServiceType == typeof(EventFaultHandlerBase));
+        ServiceCollection dependencies = new ServiceCollection();
+        dependencies.AddSingleton<IProducer>(new ProducerFake());
+        dependencies.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
+
+        using (ServiceProvider provider = dependencies.BuildServiceProvider())
+        {
+            Assert.IsAssignableFrom<EventFaultHandlerBase>(faultHandler.ImplementationFactory!(provider));
+        }
     }
 
     [Fact]

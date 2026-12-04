@@ -1,0 +1,68 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "packages": {
+    ".": {
+      "release-type": "simple",
+      "extra-files": [
+        {
+          "type": "xml",
+          "path": "Directory.Build.props",
+          "xpath": "//VersionPrefix"
+        }
+      ],
+      "changelog-sections": [
+        {
+          "type": "feat",
+          "section": "Added"
+        },
+        {
+          "type": "perf",
+          "section": "Changed"
+        },
+        {
+          "type": "revert",
+          "section": "Changed"
+        },
+        {
+          "type": "fix",
+          "section": "Fixed"
+        },
+        {
+          "type": "build",
+          "section": "Maintenance",
+          "hidden": true
+        },
+        {
+          "type": "ci",
+          "section": "Maintenance",
+          "hidden": true
+        },
+        {
+          "type": "docs",
+          "section": "Maintenance",
+          "hidden": true
+        },
+        {
+          "type": "test",
+          "section": "Maintenance",
+          "hidden": true
+        },
+        {
+          "type": "refactor",
+          "section": "Maintenance",
+          "hidden": true
+        },
+        {
+          "type": "style",
+          "section": "Maintenance",
+          "hidden": true
+        },
+        {
+          "type": "chore",
+          "section": "Maintenance",
+          "hidden": true
+        }
+      ]
+    }
+  }
+}

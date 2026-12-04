@@ -145,6 +145,23 @@ public sealed class ProducerTests
     }
 
     [Fact]
+    public async Task Park_Failure_LogsAndRethrows()
+    {
+        _channel.PublishFailure = new InvalidOperationException("broker down");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => Sut().Park(
+                "orders.handler.error",
+                "{}"u8.ToArray(),
+                Headers(),
+                TestContext.Current.CancellationToken));
+
+        (LogLevel level, string message) = Assert.Single(_logger.Logged);
+        Assert.Equal(LogLevel.Error, level);
+        Assert.Equal("ProducerFailed", message);
+    }
+
+    [Fact]
     public async Task Produce_AnEnvelopeWithoutHostHeaders_StampsTheHost()
     {
         await Sut().Produce("orders", string.Empty, "{}"u8.ToArray(), Headers(), TestContext.Current.CancellationToken);

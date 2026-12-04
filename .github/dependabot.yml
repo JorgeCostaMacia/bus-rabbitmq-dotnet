@@ -1,0 +1,38 @@
+# Dependabot: proposes updates as pull requests to main, one grouped pull request per ecosystem and week. The cooldown
+# keeps a 3-day wait, like the package age of build-dotnet. The prefix makes each title a Conventional Commit:
+# `ci(deps): …` for the workflows, which change nothing for consumers, and `fix(deps): …` for
+# Directory.Packages.props, which reaches them through the packages, so it makes a release.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: nuget
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    commit-message:
+      prefix: fix
+      include: scope
+    # Directory.Packages.props keeps these on 11.x, and on 10.x for net10.0. A new major comes with its new target,
+    # by hand.
+    ignore:
+      - dependency-name: "Microsoft.AspNetCore.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.Extensions.*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      packages:
+        patterns: ["*"]

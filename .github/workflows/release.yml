@@ -1,14 +1,67 @@
-# Release: the GitHub Release of each v* tag the GitFlow finish pushes. Main already published the packages.
+# Release: on each push to main or to release/<major>.x, release-please keeps the release pull request up to date:
+# the VersionPrefix of the root Directory.Build.props and the CHANGELOG.md entry, from the Conventional Commits since
+# the last release.
+# Then the same run builds, tests and packs, and pushes the packages to nuget.org:
+# - a merge that created no release publishes the prerelease X.Y.Z-dev.<run> of what was merged;
+# - the merge of the release pull request creates the tag vX.Y.Z and its GitHub Release, and publishes X.Y.Z.
+# release-please-config.json and .release-please-manifest.json are its configuration.
 name: Release
 
 on:
   push:
-    tags:
-      - 'v*'
+    branches: [main, 'release/*.x']
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
 
 jobs:
-  release:
-    uses: JorgeCostaMacia/github-workflows/.github/workflows/github-release.yml@v1
+  release-please:
+    uses: JorgeCostaMacia/github-workflows/.github/workflows/github-release-please.yml@v4
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+
+  build:
+    needs: release-please
+    uses: JorgeCostaMacia/github-workflows/.github/workflows/dotnet-build-nuget.yml@v4
+    with:
+      solution: bus-rabbitmq-dotnet.slnx
+      # Both targets build and test: the net10.0 tests need the .NET 10 runtime, which its SDK brings.
+      dotnet-version: |
+        10.0.x
+        11.0.x
+      # No release in this run: the prerelease X.Y.Z-dev.<run>. The merge of the release pull request: X.Y.Z.
+      prerelease: ${{ needs.release-please.outputs.release_created != 'true' }}
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The nuget environment accepts only main and release/*.x, shows each publish under Deployments, and the nuget.org
+    # Trusted Publishing policy requires it, so a token minted outside it cannot publish.
+    environment:
+      name: nuget
+      url: https://www.nuget.org/profiles/JorgeCostaMacia
+    permissions:
+      id-token: write # the OIDC token that nuget.org exchanges for a one-hour API key
+    steps:
+      - name: Download nuget artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nuget
+          path: nuget
+      - name: NuGet login
+        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
+        id: login
+        with:
+          user: JorgeCostaMacia
+      # One push for every package (the shell expands the list; each .snupkg goes with its .nupkg).
+      # --skip-duplicate: a version already on nuget.org is left as it is, so a rerun publishes nothing new.
+      - name: Push NuGet
+        env:
+          NUGET_API_KEY: ${{ steps.login.outputs.NUGET_API_KEY }}
+        run: dotnet nuget push nuget/*.nupkg --api-key "$NUGET_API_KEY" --source https://api.nuget.org/v3/index.json --skip-duplicate

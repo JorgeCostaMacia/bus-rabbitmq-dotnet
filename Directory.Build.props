@@ -5,14 +5,14 @@
 		<VersionPrefix>5.1.1</VersionPrefix>
 		<Authors>JorgeCostaMacia</Authors>
 		<Company>$(Authors)</Company>
-		<Copyright>2023-2026 Jorge Costa Maciá</Copyright>
+		<Copyright>2023 Jorge Costa Maciá</Copyright>
 		<RepositoryUrl>https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet</RepositoryUrl>
 		<RepositoryType>git</RepositoryType>
 	</PropertyGroup>
 
 	<!-- Build settings common to every project (packages and tests alike) -->
 	<PropertyGroup>
-		<TargetFramework>net10.0</TargetFramework>
+		<TargetFrameworks>net10.0;net11.0</TargetFrameworks>
 		<ImplicitUsings>enable</ImplicitUsings>
 		<Nullable>enable</Nullable>
 		<AnalysisLevel>latest</AnalysisLevel>
