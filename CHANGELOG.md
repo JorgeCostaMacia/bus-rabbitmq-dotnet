@@ -2,6 +2,24 @@
 
 Every released version, newest first. Each entry starts with what a consumer of these packages has to do, when there is something, then lists every change that reaches them. Changes to the docs, CI, tests or build alone are not listed. Up to 5.1.1, an entry listed only what to act on, and versions with nothing to act on were not listed.
 
+## [7.0.0](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/compare/v6.0.0...v7.0.0) (2026-12-04)
+
+
+### ⚠ BREAKING CHANGES
+
+* log the connection shutdown as ConnectionShutDown, like the other messages
+
+### Fixed
+
+* dispose a failed resurrection's channel, and lose no death or cancel during a resurrection ([f837f5b](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/commit/f837f5b1f61d519d41ebd2ba14d9b2a54c2c5a02))
+* keep a connection that automatic recovery is bringing back, instead of dialling a new one ([f837f5b](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/commit/f837f5b1f61d519d41ebd2ba14d9b2a54c2c5a02))
+* key each scheduled retry by its queue, so the subscribers of one event do not overwrite each other ([f837f5b](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/commit/f837f5b1f61d519d41ebd2ba14d9b2a54c2c5a02))
+* log the connection shutdown as ConnectionShutDown, like the other messages ([f837f5b](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/commit/f837f5b1f61d519d41ebd2ba14d9b2a54c2c5a02))
+* publish the rest of a batch when one message fails before its publish starts ([f837f5b](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/commit/f837f5b1f61d519d41ebd2ba14d9b2a54c2c5a02))
+* redeliver, not fault, when the producer cannot reach the broker ([f837f5b](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/commit/f837f5b1f61d519d41ebd2ba14d9b2a54c2c5a02))
+* report a consumer cancel only when the broker cancelled the consumer, not on every channel shutdown ([f837f5b](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/commit/f837f5b1f61d519d41ebd2ba14d9b2a54c2c5a02))
+* run one execution of a retry job at a time ([f837f5b](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/commit/f837f5b1f61d519d41ebd2ba14d9b2a54c2c5a02))
+
 ## [6.0.0](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/compare/v5.1.1...v6.0.0) (2026-12-04)
 
 
