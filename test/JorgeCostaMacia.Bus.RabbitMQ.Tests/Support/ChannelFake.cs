@@ -1,3 +1,4 @@
+using System.Buffers;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
 
@@ -121,6 +122,48 @@ internal sealed class ChannelFake : IChannel
         bool mandatory,
         TProperties basicProperties,
         ReadOnlyMemory<byte> body,
+        CancellationToken cancellationToken
+    ) => throw new NotSupportedException();
+
+    // The overloads that take a body owner or a ReadOnlySequence (RabbitMQ.Client 7.3) — the producer uses none.
+
+    ValueTask IChannel.BasicPublishAsync<TProperties>(
+        string exchange,
+        string routingKey,
+        bool mandatory,
+        TProperties basicProperties,
+        ReadOnlyMemory<byte> body,
+        IDisposable? bodyOwner,
+        CancellationToken cancellationToken
+    ) => throw new NotSupportedException();
+
+    ValueTask IChannel.BasicPublishAsync<TProperties>(
+        CachedString exchange,
+        CachedString routingKey,
+        bool mandatory,
+        TProperties basicProperties,
+        ReadOnlyMemory<byte> body,
+        IDisposable? bodyOwner,
+        CancellationToken cancellationToken
+    ) => throw new NotSupportedException();
+
+    ValueTask IChannel.BasicPublishAsync<TProperties>(
+        string exchange,
+        string routingKey,
+        bool mandatory,
+        TProperties basicProperties,
+        ReadOnlySequence<byte> body,
+        IDisposable? bodyOwner,
+        CancellationToken cancellationToken
+    ) => throw new NotSupportedException();
+
+    ValueTask IChannel.BasicPublishAsync<TProperties>(
+        CachedString exchange,
+        CachedString routingKey,
+        bool mandatory,
+        TProperties basicProperties,
+        ReadOnlySequence<byte> body,
+        IDisposable? bodyOwner,
         CancellationToken cancellationToken
     ) => throw new NotSupportedException();
 

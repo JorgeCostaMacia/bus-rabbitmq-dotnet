@@ -88,6 +88,14 @@ public sealed class RetryJobTests
     }
 
     [Fact]
+    public async Task Execute_EmptyHeaders_ThrowsAndProducesNothing()
+    {
+        // the scheduler always writes the header list, "[]" when there is none: an empty value is a corrupt job.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Execute(Data(headers: string.Empty)));
+        Assert.Empty(_producer.Produced);
+    }
+
+    [Fact]
     public async Task Execute_ProduceSucceedsWithRepetitionsPending_DeletesTheJobAndItsTrigger()
     {
         (IScheduler scheduler, IJobDetail job, ITrigger trigger) = await Seed();

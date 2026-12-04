@@ -213,6 +213,43 @@ public sealed class BusTests
     }
 
     [Fact]
+    public async Task Send_WithTransport_ContinuesTheConversation()
+    {
+        Guid inboundMessageId = Guid.NewGuid();
+        Guid conversationId = Guid.NewGuid();
+
+        Dictionary<string, object?> inbound = new Dictionary<string, object?>()
+        {
+            [TransportHeaders.MessageId] = Encoding.UTF8.GetBytes(inboundMessageId.ToString()),
+            [TransportHeaders.MessageDestinationAddress] = "orders"u8.ToArray(),
+            [TransportHeaders.ConversationId] = Encoding.UTF8.GetBytes(conversationId.ToString()),
+            [TransportHeaders.ConversationAddress] = "orders"u8.ToArray(),
+            [TransportHeaders.ConversationOccurredAt] = Encoding.UTF8.GetBytes(DateTime.UtcNow.ToString("O")),
+            [TransportHeaders.RetryCount] = "1"u8.ToArray()
+        };
+
+        Transport transport = new Transport(
+            inbound,
+            "orders",
+            string.Empty,
+            deliveryTag: 10,
+            redelivered: false);
+
+        await CreateSut((typeof(TestCommand), "payments")).Send(
+            new TestCommand("pepe"),
+            transport,
+            TestContext.Current.CancellationToken);
+
+        (string exchange, _, _, IReadOnlyDictionary<string, string> headers) = Assert.Single(_producer.Produced);
+        Assert.Equal("payments", exchange);
+        Assert.Equal(conversationId, GuidHeader(headers, TransportHeaders.ConversationId));
+        Assert.Equal("orders", Header(headers, TransportHeaders.MessageOriginAddress));
+        Assert.Equal("payments", Header(headers, TransportHeaders.MessageDestinationAddress));
+        Assert.Equal("0", Header(headers, TransportHeaders.RetryCount));
+        Assert.NotEqual(inboundMessageId, GuidHeader(headers, TransportHeaders.MessageId));
+    }
+
+    [Fact]
     public async Task Send_BatchWithTransport_ContinuesTheConversationForEach()
     {
         Guid conversationId = Guid.NewGuid();

@@ -1,84 +1,40 @@
 # Contributing
 
-This repository follows a **GitFlow** branching model. The conventions below are the single source of truth for how branches, merges, versions and tags work here.
+This repository follows the `git-workflow` skill of [agent-harness](https://github.com/JorgeCostaMacia/agent-harness). Every change enters `main` through a pull request, squashed; nothing is committed or pushed to `main` directly, and the ruleset of `main` enforces it.
 
-## Branches
+Remote is always `origin`.
 
-| Branch    | Role                                   |
-| --------- | -------------------------------------- |
-| `main`    | Production. Only release/hotfix land here, always tagged. |
-| `develop` | Integration. Day-to-day work merges here. |
+## Working on a change
 
-Remote is always `origin`. The main branch is `main` (legacy repos may use `master`).
-
-## Branch types
-
-| Type      | Prefix / name                        | Starts from | On finish                              |
-| --------- | ------------------------------------ | ----------- | -------------------------------------- |
-| Feature   | `feature/<name>-<YYYYMMDDHHMM>`      | `develop`   | merge → `develop` (no tag)             |
-| Bugfix    | `bugfix/<name>-<YYYYMMDDHHMM>`       | `develop`   | merge → `develop` (no tag)             |
-| Release   | `release/<version>`                  | `develop`   | merge → `develop` + `main`, tag `v<version>` |
-| Hotfix    | `hotfix/<version>`                   | `main`      | merge → `develop` + `main`, tag `v<version>` |
-
-- **Feature/bugfix** names get a `-YYYYMMDDHHMM` timestamp suffix to avoid collisions.
-- **Release/hotfix** names are a strict SemVer version (`MAJOR.MINOR.PATCH`, optional `-prerelease`).
-- Branch names use lowercase letters, digits and `. _ - /` (must start with a letter or digit).
-
-## Conventions
-
-- **Merges are always `--no-ff --no-edit`** (every feature/release/hotfix keeps its own merge commit, with git's default message). On conflict, abort and resolve manually.
-- **Tags** are annotated, prefixed with `v` (e.g. `v1.0.0`), created on `main`. Messages: `Release v<version>` / `Hotfix v<version>`.
-- The working tree must be **clean** before starting or finishing any branch.
-
-## Working on a change (feature)
+A branch from `main` with a flat name, `<name>-<YYYYMMDDHHmm>`: lowercase letters, digits, `.`, `_` and `-`, a letter or digit first.
 
 ```bash
-# start: branch off develop and publish
-git checkout develop && git pull
-git checkout -b feature/my-change-202606281530
-git push -u origin feature/my-change-202606281530
+git switch main && git pull --ff-only
+git switch -c my-change-202606281530
 
 # ... commit your work ...
 
-# finish: merge into develop (--no-ff), publish, delete branch
-git checkout develop && git pull
-git merge --no-ff --no-edit feature/my-change-202606281530
-git push origin develop
-git push origin --delete feature/my-change-202606281530
-git branch -d feature/my-change-202606281530
+git push -u origin my-change-202606281530
+gh pr create --base main --title "feat: my change"
 ```
 
-## Releasing (release / hotfix)
+The title is a Conventional Commit (`feat: …`, `fix(scope): …`), because the squash turns it into the commit on `main`, and it sets the version: a breaking change (`!`) is a major, a `feat` a minor, and a `fix`, `perf` or `revert` a patch. The other types (`docs`, `ci`, `test`, `build`, `refactor`, `style`, `chore`) change nothing for consumers and make no release. A breaking change ends the description with a `BREAKING CHANGE:` paragraph: what a consumer has to do. CI checks the title, and builds, checks the format and tests.
 
-A release/hotfix finish is **transactional**: merge into `develop` first, then `main`, tag, and push atomically.
+When the checks pass, the owner merges the pull request. The merge publishes the prerelease `X.Y.Z-dev.<run>` to nuget.org. Then `git switch main && git pull --ff-only`, and delete the local branch with `git branch -D` (after a squash, `-d` refuses it).
 
-```bash
-# start a release off develop (hotfix starts off main instead)
-git checkout develop && git pull
-git checkout -b release/1.2.0
-git push -u origin release/1.2.0
+## Releasing
 
-# ... the version bump, and the CHANGELOG.md entry when the version asks something of consumers ...
+All packages share one version, the `VersionPrefix` in the root `Directory.Build.props`. Nobody changes it by hand: [release-please](https://github.com/googleapis/release-please) keeps the release pull request open, `chore(main): release X.Y.Z`, with the new `VersionPrefix` and the `CHANGELOG.md` entry, from the titles of the pull requests merged since the last release. The owner merges it when they want a release: the run creates the tag `vX.Y.Z` and its GitHub Release, and publishes `X.Y.Z` to nuget.org.
 
-# finish
-git checkout develop && git pull
-git merge --no-ff --no-edit release/1.2.0
-git checkout main && git pull
-git merge --no-ff --no-edit release/1.2.0
-git tag -a v1.2.0 main --cleanup=verbatim -m "Release v1.2.0"
-git push --atomic origin main develop --tags
-git push origin --delete release/1.2.0
-git branch -d release/1.2.0
-git checkout develop
-```
+A fix for an old major goes to a `release/<major>.x` branch, as `git-workflow` says.
 
 ## Building & testing
 
-Packages target **.NET 10**. The integration tests start RabbitMQ and Postgres containers, so `dotnet test` needs Docker running.
+Packages target **.NET 10** and **.NET 11**. Build with the .NET 11 SDK, with the .NET 10 runtime installed for the `net10.0` tests. The integration tests start RabbitMQ and Postgres containers, so `dotnet test` needs Docker running.
 
 ```bash
 dotnet build -c Release
 dotnet test
 ```
 
-Shared build settings (target frameworks, package metadata, SourceLink, symbols) live in `Directory.Build.props` (including the single lockstep `VersionPrefix`); each project's `.csproj` only declares what is unique to it (`Description`, `PackageTags`).
+Shared build settings live in the `Directory.Build.props` files: the root holds the target frameworks and the single lockstep `VersionPrefix`, and `src/` the package metadata, SourceLink and symbols; each project's `.csproj` only declares what is unique to it (`Description`, `PackageTags`).

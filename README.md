@@ -7,14 +7,13 @@
 > The RabbitMQ transport of [JorgeCostaMacia.Bus](https://github.com/JorgeCostaMacia/bus-dotnet) — the command/event bus over the official RabbitMQ.Client (v7, async), with Quartz-backed delayed retry and health checks — each scoped to a single concern and shipped independently under `JorgeCostaMacia.Bus.RabbitMQ.*`.
 
 [![License](https://img.shields.io/github/license/JorgeCostaMacia/bus-rabbitmq-dotnet.svg)](LICENSE.txt)
-[![Main](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/actions/workflows/main.yml/badge.svg?branch=main)](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/actions/workflows/main.yml)
-[![Develop](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/actions/workflows/develop.yml/badge.svg?branch=develop)](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/actions/workflows/develop.yml)
+[![Release](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/actions/workflows/release.yml)
 
-A MassTransit-free bus: the contracts live in [bus-dotnet](https://github.com/JorgeCostaMacia/bus-dotnet), the other transport in [bus-kafka-dotnet](https://github.com/JorgeCostaMacia/bus-kafka-dotnet), and each releases on its own. Part of the `JorgeCostaMacia.*` family, alongside [ddd-dotnet](https://github.com/JorgeCostaMacia/ddd-dotnet), [quartz-dotnet](https://github.com/JorgeCostaMacia/quartz-dotnet), [serilog-dotnet](https://github.com/JorgeCostaMacia/serilog-dotnet) and [http-dotnet](https://github.com/JorgeCostaMacia/http-dotnet).
+A MassTransit-free bus: the contracts live in [bus-dotnet](https://github.com/JorgeCostaMacia/bus-dotnet), the other transport in [bus-kafka-dotnet](https://github.com/JorgeCostaMacia/bus-kafka-dotnet), and each releases on its own. Part of the `JorgeCostaMacia.*` family, alongside [ddd-dotnet](https://github.com/JorgeCostaMacia/ddd-dotnet) (DDD building blocks), [quartz-dotnet](https://github.com/JorgeCostaMacia/quartz-dotnet) (Quartz.NET extensions), [serilog-dotnet](https://github.com/JorgeCostaMacia/serilog-dotnet) (the Serilog baseline) and [http-dotnet](https://github.com/JorgeCostaMacia/http-dotnet) (ASP.NET Core).
 
 ## Requirements
 
-The **.NET 10** SDK.
+The **.NET 10** or **.NET 11** SDK.
 
 ## Packages
 
@@ -26,7 +25,7 @@ The **.NET 10** SDK.
 
 ## Upgrading
 
-What each version asks of you, when it asks anything, is in [CHANGELOG.md](CHANGELOG.md).
+What each version asks of you, when it asks anything, and what it changes are in [CHANGELOG.md](CHANGELOG.md). Every merge to `main` also publishes a prerelease, `X.Y.Z-dev.<run>`, to try a change before its release; depend only on the stable versions.
 
 ## Contact
 
