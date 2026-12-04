@@ -37,7 +37,7 @@ internal static class RabbitLogger
             new PropertyEnricher("ReplyCode", replyCode),
             new PropertyEnricher("ReplyText", replyText)))
         {
-            logger.Log(applicationInitiated ? LogLevel.Information : LogLevel.Warning, "Connection shut down.");
+            logger.Log(applicationInitiated ? LogLevel.Information : LogLevel.Warning, "ConnectionShutDown");
         }
     }
 
