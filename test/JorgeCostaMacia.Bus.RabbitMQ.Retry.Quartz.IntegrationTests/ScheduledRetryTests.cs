@@ -86,9 +86,19 @@ public sealed class ScheduledRetryTests : IClassFixture<RetryQuartzFixture>
             Assert.True(
                 observedParkedJob,
                 "The retry was never observed parked as a durable job in the Postgres store.");
-            Assert.True(
-                probe.Invocations >= 2,
-                $"The handler ran {probe.Invocations} time(s); the original delivery plus the scheduled retry were expected.");
+
+            // The redelivery is the first retry: the scheduled message carries the incremented retry count.
+            Assert.Equal(1, probe.SecondRetryCount);
+
+            // The job deletes itself once it has produced the retry: the store ends empty, so no trigger is
+            // left to fire the retry again.
+            bool jobDeleted = await WaitUntilNoParkedJob(cancellationToken);
+            Assert.True(jobDeleted, "The retry job was still in the Postgres store 30 seconds after it fired.");
+
+            // Settle for one more retry interval, then exactly the original and the one retry ran: a second fire
+            // or a duplicate schedule of the same failure would show as a third invocation.
+            await Task.Delay(_retryInterval, cancellationToken);
+            Assert.Equal(2, probe.Invocations);
 
             // The redelivery took the scheduled delay — not an instant broker requeue — which is what
             // proves it travelled through the timed Quartz trigger and its Postgres store rather than a
@@ -125,5 +135,25 @@ public sealed class ScheduledRetryTests : IClassFixture<RetryQuartzFixture>
         }
 
         return false;
+    }
+
+    /// <summary>Polls the Quartz store until it holds no job, or the timeout elapses.</summary>
+    /// <param name="cancellationToken">A token to cancel the wait.</param>
+    /// <returns>Whether the store was empty before the timeout.</returns>
+    private async Task<bool> WaitUntilNoParkedJob(CancellationToken cancellationToken)
+    {
+        DateTime deadline = DateTime.UtcNow.Add(TimeSpan.FromSeconds(30));
+
+        while (await _fixture.CountParkedJobs(cancellationToken) > 0)
+        {
+            if (DateTime.UtcNow > deadline)
+            {
+                return false;
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(150), cancellationToken);
+        }
+
+        return true;
     }
 }

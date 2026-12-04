@@ -12,7 +12,8 @@ namespace JorgeCostaMacia.Bus.RabbitMQ.IntegrationTests;
 /// be silently dropped — it must throw. This drives exactly that against the live broker and captures
 /// the actual exception type, then verifies the bus's error handler would classify it correctly.
 /// <para>
-/// Discovered against RabbitMQ.Client 7.2.1 + RabbitMQ 4.0: an unroutable mandatory publish on a
+/// Discovered against RabbitMQ.Client 7.2.1 + RabbitMQ 4.0, and still true on 7.3 (this suite drives the client
+/// directly, not the bus's own park): an unroutable mandatory publish on a
 /// confirm-tracking channel throws <see cref="PublishReturnException"/> (a <c>basic.return</c>), whose
 /// inheritance is <c>PublishReturnException : PublishException : RabbitMQClientException</c>. Because it
 /// <b>is</b> a <see cref="RabbitMQClientException"/>, a failed park lands in the error handler's

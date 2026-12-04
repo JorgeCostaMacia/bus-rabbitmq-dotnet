@@ -162,6 +162,24 @@ public sealed class EventErrorHandlerTests
     }
 
     [Fact]
+    public async Task Handle_TheBrokerIsUnreachable_LeavesUnhandled()
+    {
+        // the client reports an unreachable broker as an IOException (BrokerUnreachableException): a transient
+        // failure, so the delivery redelivers instead of going to the fault lane.
+        _producer.Failure = new IOException("unreachable");
+        ErrorHandler sut = EventError(ImmutableList.Create(TimeSpan.Zero));
+
+        await sut.Handle(
+            new EventErrorContext<TestEvent>(
+                new TestEvent("pepe"),
+                Deliveries.Transport(),
+                new InvalidOperationException()),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(ErrorResult.Unhandled, sut.Result);
+    }
+
+    [Fact]
     public async Task Handle_PositiveIntervalWithoutAScheduler_ParksAsTerminal()
     {
         ErrorHandler sut = EventError(ImmutableList.Create(TimeSpan.FromMinutes(5)), scheduler: false);

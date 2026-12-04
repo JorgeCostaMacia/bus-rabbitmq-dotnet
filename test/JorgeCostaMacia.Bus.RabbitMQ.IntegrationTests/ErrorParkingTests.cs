@@ -25,6 +25,7 @@ public sealed class ErrorParkingTests : IClassFixture<RabbitMqFixture>
     // The wire contract of the parked error's headers (the bus's internal TransportHeaders, read here as literals).
     private const string ErrorGroupIdHeader = "jcm-error-group-id";
     private const string ErrorTypeHeader = "jcm-error-type";
+    private const string RetryCountHeader = "jcm-retry-count";
 
     private readonly RabbitMqFixture _fixture;
 
@@ -75,6 +76,9 @@ public sealed class ErrorParkingTests : IClassFixture<RabbitMqFixture>
             Assert.True(parked is not null, $"Nothing was parked to '{ErrorQueue}' within 45 seconds.");
             Assert.Equal(Queue, Broker.Header(parked, ErrorGroupIdHeader));
             Assert.Equal(typeof(InvalidOperationException).FullName, Broker.Header(parked, ErrorTypeHeader));
+
+            // The 00:00 step ran: the parked failure is the immediate retry (count 1), not the original (count 0).
+            Assert.Equal("1", Broker.Header(parked, RetryCountHeader));
         }
         finally
         {

@@ -22,7 +22,7 @@ public sealed class RabbitLoggerTests
 
         (LogLevel Level, string Message) entry = Assert.Single(logger.Logged);
         Assert.Equal(LogLevel.Information, entry.Level);
-        Assert.Equal("Connection shut down.", entry.Message);
+        Assert.Equal("ConnectionShutDown", entry.Message);
     }
 
     [Fact]

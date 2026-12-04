@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text;
 using JorgeCostaMacia.Bus.RabbitMQ.Domain;
 using JorgeCostaMacia.Bus.RabbitMQ.IntegrationTests.Support;
 using Microsoft.Extensions.Configuration;
@@ -9,11 +10,11 @@ using RabbitMQ.Client;
 namespace JorgeCostaMacia.Bus.RabbitMQ.IntegrationTests;
 
 /// <summary>
-/// Chaos test for the record-at-a-time failure isolation the ETL relies on: a single batch mixes good
-/// records with poison ones (a handler that throws), and the bus must handle <b>every</b> good record
-/// while isolating each poison one to <c>{queue}.error</c> — a failing record never stalls nor drops
-/// the good records around it ("if one fails, the other 999 still go through"). The good count is
-/// awaited through a shared probe; the poison isolation is read back straight from the broker.
+/// Chaos test for the failure isolation of each message: one sequence of sends mixes good commands with
+/// poison ones (a handler that throws), and the bus must handle <b>every</b> good command while isolating
+/// each poison one to <c>{queue}.error</c> — a failing message never stalls nor drops the good messages
+/// around it ("if one fails, the other 999 still go through"). The good count is awaited through a shared
+/// probe; the poison isolation is read back straight from the broker: every poison command is parked.
 /// </summary>
 [Trait("Category", "Integration")]
 public sealed class FailureIsolationTests : IClassFixture<RabbitMqFixture>
@@ -33,22 +34,23 @@ public sealed class FailureIsolationTests : IClassFixture<RabbitMqFixture>
         _fixture = fixture;
     }
 
-    /// <summary>Every good record in a batch is handled and each poison record is parked, without a failure stalling
-    /// the batch.</summary>
+    /// <summary>Every good command of a sequence is handled and every poison command is parked, without a failure
+    /// stalling the others.</summary>
     [Fact]
-    public async Task Send_ABatchMixingGoodAndPoisonRecords_HandlesEveryGoodOneAndIsolatesThePoisonWithoutStalling()
+    public async Task Send_GoodAndPoisonCommandsMixed_HandlesEveryGoodOneAndParksEveryPoisonOneWithoutStalling()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
         IConfiguration configuration = _fixture.BuildConfiguration();
         IsolationProbe probe = new IsolationProbe();
+        List<string> poison = new List<string>();
 
         HostApplicationBuilder builder = Host.CreateApplicationBuilder();
         builder.Services.AddSingleton(probe);
         builder.Services.AddBusContext(
             configuration,
             producer => producer.AddCommand<IsolationCommand>(Exchange),
-            // A single 00:00 rung: a poison record fails, is re-published immediately, fails again, and
-            // parks to .error — without blocking the good records.
+            // A single 00:00 rung: a poison command fails, is re-published immediately, fails again, and
+            // parks to .error — without blocking the good commands.
             consumer => consumer.AddCommandHandler<IsolationCommand, IsolationCommandHandler>(
                 Queue,
                 retryIntervals: ImmutableList.Create(TimeSpan.Zero)));
@@ -66,34 +68,50 @@ public sealed class FailureIsolationTests : IClassFixture<RabbitMqFixture>
             {
                 IBus bus = scope.ServiceProvider.GetRequiredService<IBus>();
 
-                // Interleave poison records among the good ones, so a poison sits mid-batch and we prove
-                // it neither stalls nor drops the good records that follow it.
+                // Interleave poison commands among the good ones, so a poison command sits in the middle of the
+                // sequence and we prove it neither stalls nor drops the good commands that follow it.
                 for (int index = 0; index < Good; index++)
                 {
                     if (index % PoisonEvery == 0)
                     {
-                        await bus.Send(new IsolationCommand($"poison-{index}"), cancellationToken);
+                        string payload = $"poison-{index}";
+                        poison.Add(payload);
+
+                        await bus.Send(new IsolationCommand(payload), cancellationToken);
                     }
 
                     await bus.Send(new IsolationCommand($"good-{index}"), cancellationToken);
                 }
             }
 
-            // The invariant: every good record is handled even though poison records fail mid-batch.
+            // The invariant: every good command is handled even though poison commands fail between them.
             Task completed = await Task.WhenAny(
                 probe.AllGoodHandled,
                 Task.Delay(TimeSpan.FromSeconds(180), cancellationToken));
             Assert.True(
                 completed == probe.AllGoodHandled,
-                $"Only {probe.GoodHandled} of {Good} good records were handled within 180 seconds — a poison record stalled or dropped the batch.");
+                $"Only {probe.GoodHandled} of {Good} good commands were handled within 180 seconds: "
+                + "a poison command stalled or dropped the others.");
 
-            // And the poison is isolated, not silently lost: at least one landed on the error lane.
-            BasicGetResult? parked = await Broker.WaitForParkedAsync(
+            // And the poison is isolated, not silently lost: every poison command landed on the error lane.
+            IReadOnlyList<BasicGetResult> parked = await Broker.WaitForMessagesAsync(
                 connection,
                 ErrorQueue,
+                poison.Count,
                 TimeSpan.FromSeconds(90),
                 cancellationToken);
-            Assert.True(parked is not null, $"No poison record was parked to '{ErrorQueue}'.");
+
+            foreach (string payload in poison)
+            {
+                // The parked error's body carries the failed command, so its payload names the poison command.
+                bool found = parked.Any(
+                    message => Encoding.UTF8.GetString(message.Body.Span)
+                        .Contains($"\"{payload}\"", StringComparison.Ordinal));
+
+                Assert.True(
+                    found,
+                    $"The poison command '{payload}' was not parked to '{ErrorQueue}' ({parked.Count} parked).");
+            }
         }
         finally
         {

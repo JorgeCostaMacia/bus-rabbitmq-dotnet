@@ -37,4 +37,4 @@ dotnet build -c Release
 dotnet test
 ```
 
-Shared build settings live in the `Directory.Build.props` files: the root holds the target frameworks and the single lockstep `VersionPrefix`, and `src/` the package metadata, SourceLink and symbols; each project's `.csproj` only declares what is unique to it (`Description`, `PackageTags`).
+Shared build settings live in the `Directory.Build.props` files: the root holds the target frameworks and the single lockstep `VersionPrefix`, and `src/` the package metadata, SourceLink and symbols; each project's `.csproj` only declares what is unique to it (`Description`, `PackageTags`, its `InternalsVisibleTo` and its references).

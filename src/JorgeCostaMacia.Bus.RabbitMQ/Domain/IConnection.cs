@@ -5,8 +5,8 @@ namespace JorgeCostaMacia.Bus.RabbitMQ.Domain;
 /// <summary>
 /// The bus's single, long-lived RabbitMQ connection, shared across the application — a connection is
 /// thread-safe and meant to be reused, so it is a container-owned singleton opened lazily on first
-/// use. It hands out <see cref="IChannel"/> channels on demand; channels, unlike the connection, are
-/// <b>not</b> safe for concurrent use, so each caller (e.g. the scoped producer) takes its own.
+/// use. It hands out <see cref="IChannel"/> channels on demand, each one owned by its caller: the
+/// singleton producer keeps one per destination, and each consumer worker one of its own.
 /// </summary>
 internal interface IConnection : IAsyncDisposable
 {

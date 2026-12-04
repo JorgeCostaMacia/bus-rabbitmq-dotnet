@@ -23,12 +23,12 @@ One `AddRabbitMQBus` call plugs the check onto the standard health-check pipelin
 services.AddBusContext(configuration,
     producer => producer.AddCommand<PlaceOrder>("orders"));
 
-services.AddHealthChecks().AddRabbitMQBus(tags: ["ready"]);
+services.AddHealthChecks().AddRabbitMQBus(tags: new string[] { "ready" });
 ```
 
 The check reports:
 
-- **Healthy** — the connection is open, *or it has never been opened yet*: the bus opens it lazily on the first send/consume, so an untouched connection is not a failure.
+- **Healthy** — the connection is open, *or it has never been opened yet*: the bus opens it on first use (the topology worker and the consumers at host start, a send-only service on its first send), so an untouched connection is not a failure. A first open that failed also leaves it unopened: that failure surfaces in the startup logs, not here.
 - **The registration's failure status** (`Unhealthy` by default; pass `failureStatus` to soften it) — the connection has dropped; the client's automatic recovery keeps retrying, and the check flips back to healthy the moment it succeeds.
 
 The check registers under the name `bus-rabbitmq` (override it with `name` when one service runs several buses).

@@ -84,6 +84,7 @@ public sealed class ProducerTests
         await sut.Produce("orders", string.Empty, "{}"u8.ToArray(), Headers(), TestContext.Current.CancellationToken);
 
         Assert.Equal(2, _connection.Created);
+        Assert.True(_channel.Disposed); // the dead channel was closed, not leaked
     }
 
     [Fact]

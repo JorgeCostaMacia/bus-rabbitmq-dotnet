@@ -5,15 +5,15 @@ using JorgeCostaMacia.Bus.RabbitMQ.Domain.Commands;
 namespace JorgeCostaMacia.Bus.RabbitMQ.IntegrationTests.Support;
 
 /// <summary>
-/// A generic command for the recovery / idempotency chaos tests: carries a stable <see cref="Payload"/>
-/// used as the record's identity, so a handler can deduplicate redeliveries (the at-least-once
-/// duplicates a broker outage or a redelivery produces) and the test can assert every distinct record
+/// A generic command for the broker-outage and at-least-once delivery tests: carries a stable
+/// <see cref="Payload"/> used as the message's identity, so a test can tell a distinct message from a
+/// redelivery (the at-least-once duplicates a broker outage produces) and assert every distinct message
 /// was handled at least once with none lost.
 /// </summary>
 public sealed record ChaosCommand : Command
 {
-    /// <summary>The record's stable identity — deduplicated on the consuming side to tell a unique record from a
-    /// redelivery.</summary>
+    /// <summary>The message's stable identity — it tells a distinct message from a redelivery on the consuming
+    /// side.</summary>
     public string Payload { get; init; }
 
     /// <summary>Hydrating constructor used by the serializer on the consuming side.</summary>

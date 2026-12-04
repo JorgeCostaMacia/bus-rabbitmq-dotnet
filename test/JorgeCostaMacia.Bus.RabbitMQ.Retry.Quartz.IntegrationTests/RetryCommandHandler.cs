@@ -27,7 +27,7 @@ public sealed class RetryCommandHandler : CommandHandler<RetryCommand>
         CancellationToken cancellationToken = default
     )
     {
-        int attempt = _probe.Record();
+        int attempt = _probe.Record(context.RetryCount);
 
         if (attempt == 1)
         {

@@ -8,8 +8,8 @@ namespace JorgeCostaMacia.Bus.RabbitMQ.Tests.Support;
 /// worker registers on <see cref="ConsumeAsync"/> and, on <see cref="DeliverAsync"/>, invokes it as the
 /// broker would — so a test can push a delivery, await its full processing, and assert. Records the
 /// acks and nacks (the ack decision), the consumed queue and the dispose. Serves as its own
-/// <see cref="IConsumerChannelFactory"/>, handing itself to the worker first and <see cref="Next"/>
-/// on the calls after — the resurrection's replacement.
+/// <see cref="IConsumerChannelFactory"/>, handing itself to the worker first and then the channels of the
+/// <see cref="Next"/> chain — the resurrection's replacements.
 /// </summary>
 internal sealed class ConsumerChannelFake : IConsumerChannel, IConsumerChannelFactory
 {
@@ -42,12 +42,23 @@ internal sealed class ConsumerChannelFake : IConsumerChannel, IConsumerChannelFa
     /// <summary>The (delivery tag, requeue) nacks by the worker, in order.</summary>
     public List<(ulong DeliveryTag, bool Requeue)> Nacked { get; } = new List<(ulong DeliveryTag, bool Requeue)>();
 
+    /// <summary>When set, every declare on this channel throws it — the failed resurrection attempt's seam.</summary>
+    public Exception? DeclareFailure { get; set; }
+
     /// <inheritdoc />
     public Task<IConsumerChannel> CreateAsync(CancellationToken cancellationToken = default)
     {
         Created++;
 
-        return Task.FromResult<IConsumerChannel>(Created is 1 || Next is null ? this : Next);
+        // the n-th call hands out the n-th channel of the Next chain, the last one repeating.
+        ConsumerChannelFake channel = this;
+
+        for (int index = 1; index < Created && channel.Next is not null; index++)
+        {
+            channel = channel.Next;
+        }
+
+        return Task.FromResult<IConsumerChannel>(channel);
     }
 
     /// <inheritdoc />
@@ -59,6 +70,11 @@ internal sealed class ConsumerChannelFake : IConsumerChannel, IConsumerChannelFa
         CancellationToken cancellationToken = default
     )
     {
+        if (DeclareFailure is not null)
+        {
+            return Task.FromException(DeclareFailure);
+        }
+
         Declared = true;
 
         return Task.CompletedTask;

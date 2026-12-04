@@ -17,7 +17,12 @@ namespace JorgeCostaMacia.Bus.RabbitMQ.Retry.Quartz.Infrastructure;
 /// store, trigger-less and visible, re-firable with <c>IScheduler.TriggerJob</c> (a re-fire that
 /// fails again just stays parked; one that finally succeeds deletes the job).
 /// </para>
+/// <para>
+/// One execution at a time per job: a produce that hangs past the five-minute repetition (a blocked
+/// connection, a confirmation that never comes) must not let the next fire produce the same message again.
+/// </para>
 /// </remarks>
+[DisallowConcurrentExecution]
 internal sealed class RetryJob : IJob
 {
     public const string ExchangeKey = "exchange";

@@ -167,7 +167,7 @@ public sealed class RetryJobTests
     )
         => new RetryJob(_producer).Execute(
             new JobExecutionContextFake(data, job, trigger, scheduler),
-            CancellationToken.None).AsTask();
+            TestContext.Current.CancellationToken).AsTask();
 
     /// <summary>
     /// A real in-memory scheduler (never started) seeded with the durable job — with its repeating
@@ -180,28 +180,28 @@ public sealed class RetryJobTests
             ["quartz.scheduler.instanceName"] = $"test-{Guid.NewGuid():N}",
             ["quartz.jobStore.type"] = "Quartz.Simpl.RAMJobStore, Quartz",
             ["quartz.threadPool.threadCount"] = "1"
-        }).Build().GetScheduler();
+        }).Build().GetScheduler(TestContext.Current.CancellationToken);
 
         IJobDetail job = JobBuilder.Create<RetryJob>()
-            .WithIdentity("message-1:0", "orders")
+            .WithIdentity("orders.handler:message-1:0", "orders")
             .WithDescription("orders.handler")
             .StoreDurably()
             .Build();
 
         ITrigger trigger = TriggerBuilder.Create()
             .ForJob(job)
-            .WithIdentity("message-1:0", "orders")
+            .WithIdentity("orders.handler:message-1:0", "orders")
             .StartAt(DateTimeOffset.UtcNow.AddMinutes(30))
             .WithSimpleSchedule(schedule => schedule.WithInterval(TimeSpan.FromMinutes(5)).WithRepeatCount(4))
             .Build();
 
         if (parked)
         {
-            await scheduler.AddJob(job);
+            await scheduler.AddJob(job, new AddJobOptions(), TestContext.Current.CancellationToken);
         }
         else
         {
-            await scheduler.ScheduleJob(job, trigger);
+            await scheduler.ScheduleJob(job, trigger, new ScheduleJobOptions(), TestContext.Current.CancellationToken);
         }
 
         return (scheduler, job, trigger);

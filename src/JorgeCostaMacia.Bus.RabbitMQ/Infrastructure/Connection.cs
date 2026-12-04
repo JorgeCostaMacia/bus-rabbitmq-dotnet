@@ -73,6 +73,14 @@ internal sealed class Connection : Domain.IConnection
                 return _connection;
             }
 
+            // a dropped connection that automatic recovery is bringing back: replacing it would cancel that
+            // recovery and the channels it restores. Its channel request fails until it is back, and the
+            // caller's failure lane (nack, retry) covers the gap.
+            if (_connection is not null && Recovering(_connection))
+            {
+                return _connection;
+            }
+
             if (_connection is not null)
             {
                 await _connection.DisposeAsync();
@@ -89,6 +97,19 @@ internal sealed class Connection : Domain.IConnection
             _gate.Release();
         }
     }
+
+    /// <summary>
+    /// Whether the client's automatic recovery is bringing the dropped connection back — the client's own rule
+    /// (RabbitMQ.Client 7.3): a close by the broker other than an access refusal, or a close by the library such as a
+    /// lost socket. A close by the application or an access refusal is never recovered, so that connection is
+    /// replaced.
+    /// </summary>
+    /// <param name="connection">The dropped connection.</param>
+    private bool Recovering(IConnection connection)
+        => _factory.AutomaticRecoveryEnabled
+            && connection.CloseReason is { } reason
+            && ((reason.Initiator is ShutdownInitiator.Peer && reason.ReplyCode != Constants.AccessRefused)
+                || reason.Initiator is ShutdownInitiator.Library);
 
     /// <summary>Routes the connection's client callbacks (shutdown, automatic recovery, callback exceptions) to the
     /// client logger.</summary>

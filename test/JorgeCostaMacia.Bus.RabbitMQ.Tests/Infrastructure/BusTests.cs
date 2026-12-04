@@ -3,6 +3,7 @@ using System.Text.Json;
 using JorgeCostaMacia.Bus.Domain;
 using JorgeCostaMacia.Bus.RabbitMQ.Domain;
 using JorgeCostaMacia.Bus.RabbitMQ.Tests.Support;
+using Command = JorgeCostaMacia.Bus.RabbitMQ.Domain.Commands.Command;
 using RabbitBus = JorgeCostaMacia.Bus.RabbitMQ.Infrastructure.Bus;
 
 namespace JorgeCostaMacia.Bus.RabbitMQ.Tests.Infrastructure;
@@ -187,8 +188,9 @@ public sealed class BusTests
     }
 
     [Fact]
-    public async Task Publish_Batch_ProducesEveryEventInOrder()
+    public async Task Publish_Batch_ProducesEveryEvent()
     {
+        // the batch publishes concurrently, so only the set of events is asserted, not their order.
         TestEvent[] events = new TestEvent[] { new TestEvent("a"), new TestEvent("b"), new TestEvent("c") };
 
         await CreateSut((typeof(TestEvent), "orders.created")).Publish(events, TestContext.Current.CancellationToken);
@@ -197,8 +199,22 @@ public sealed class BusTests
         Assert.All(_producer.Produced, produced => Assert.Equal("orders.created", produced.Exchange));
         Assert.Equal(
             new string[] { "a", "b", "c" },
-            _producer.Produced.Select(
-                produced => JsonSerializer.Deserialize<JsonElement>(produced.Body).GetProperty("name").GetString()));
+            _producer.Produced
+                .Select(
+                    produced => JsonSerializer.Deserialize<JsonElement>(produced.Body).GetProperty("name").GetString())
+                .Order());
+    }
+
+    [Fact]
+    public async Task Send_BatchWithAnUnmappedCommand_ProducesTheRestAndThrows()
+    {
+        // one bad message faults its own publish: the messages after it are still published.
+        Command[] commands = new Command[] { new TestCommand("x"), new UnmappedCommand(), new TestCommand("y") };
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => CreateSut((typeof(TestCommand), "orders")).Send(commands, TestContext.Current.CancellationToken));
+
+        Assert.Equal(2, _producer.Produced.Count);
     }
 
     [Fact]

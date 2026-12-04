@@ -23,7 +23,7 @@ public abstract record Event : IDomainEvent, ITracedMessage, IFilteredMessage
     /// <summary>UTC timestamp of when the event occurred.</summary>
     public DateTime AggregateOccurredAt { get; init; }
 
-    /// <summary>The consumers this event targets (e.g. consumer group ids); empty means no filtering.</summary>
+    /// <summary>The consumers this event targets (their queue names); empty means no filtering.</summary>
     public ImmutableList<string> AggregateConsumers { get; init; }
 
     /// <summary>

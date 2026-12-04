@@ -4,13 +4,13 @@ namespace JorgeCostaMacia.Bus.RabbitMQ.IntegrationTests.Support;
 
 /// <summary>
 /// The handler for the broker-outage recovery test: records each delivery on the shared
-/// <see cref="RecoveryProbe"/> (deduplicated by payload) after a small per-record delay, so the drain
-/// lasts long enough for the outage to fall mid-load. It never throws — the record survives the outage,
-/// not a handler failure — so the test observes pure at-least-once recovery.
+/// <see cref="RecoveryProbe"/> (deduplicated by payload) after a small delay per message, so the consumer is
+/// still handling the first sequence of sends when the outage falls. It never throws — the message survives the
+/// outage, not a handler failure — so the test observes pure at-least-once recovery.
 /// </summary>
 public sealed class RecoveryCommandHandler : CommandHandler<ChaosCommand>
 {
-    private static readonly TimeSpan _perRecordDelay = TimeSpan.FromMilliseconds(20);
+    private static readonly TimeSpan _perMessageDelay = TimeSpan.FromMilliseconds(50);
 
     private readonly RecoveryProbe _probe;
 
@@ -29,7 +29,7 @@ public sealed class RecoveryCommandHandler : CommandHandler<ChaosCommand>
         CancellationToken cancellationToken = default
     )
     {
-        await Task.Delay(_perRecordDelay, cancellationToken);
+        await Task.Delay(_perMessageDelay, cancellationToken);
 
         _probe.Signal(context.Message.Payload);
     }

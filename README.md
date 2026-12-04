@@ -4,7 +4,7 @@
 
 # bus-rabbitmq-dotnet
 
-> The RabbitMQ transport of [JorgeCostaMacia.Bus](https://github.com/JorgeCostaMacia/bus-dotnet) — the command/event bus over the official RabbitMQ.Client (v7, async), with Quartz-backed delayed retry and health checks — each scoped to a single concern and shipped independently under `JorgeCostaMacia.Bus.RabbitMQ.*`.
+> The RabbitMQ transport of [JorgeCostaMacia.Bus](https://github.com/JorgeCostaMacia/bus-dotnet) — the command/event bus over the official RabbitMQ.Client (v7, async), with Quartz-backed delayed retry and health checks — each scoped to a single concern and released together, under one version, as `JorgeCostaMacia.Bus.RabbitMQ.*`.
 
 [![License](https://img.shields.io/github/license/JorgeCostaMacia/bus-rabbitmq-dotnet.svg)](LICENSE.txt)
 [![Release](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/actions/workflows/release.yml)

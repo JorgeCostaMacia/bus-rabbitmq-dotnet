@@ -28,9 +28,10 @@ internal sealed class ProducerFake : IProducer
         CancellationToken cancellationToken = default
     )
     {
+        // a faulted task, never a synchronous throw — the real producer is asynchronous.
         if (Failure is not null)
         {
-            throw Failure;
+            return Task.FromException(Failure);
         }
 
         Produced.Add((exchange, routingKey, body.ToArray(), headers));

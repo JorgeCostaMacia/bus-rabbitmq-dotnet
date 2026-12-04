@@ -1,4 +1,5 @@
 using System.Globalization;
+using DotNet.Testcontainers.Containers;
 using Microsoft.Extensions.Configuration;
 using Testcontainers.RabbitMq;
 
@@ -26,18 +27,25 @@ public sealed class RabbitMqFixture : IAsyncLifetime
         => _container.DisposeAsync();
 
     /// <summary>
-    /// Freezes the broker (Docker pause) so it stops answering while keeping its mapped port — the chaos
-    /// tests use this to simulate a broker outage mid-load without the port remapping a stop/start would
-    /// cause. Pair every pause with an <see cref="UnpauseAsync"/>.
+    /// Makes the broker close every client connection (<c>rabbitmqctl close_all_connections</c>, run inside
+    /// the container). The broker closes each one with <c>CONNECTION_FORCED</c>, so the client sees a close by
+    /// the peer and its automatic recovery reconnects. The broker keeps running on the same mapped port. The
+    /// chaos test uses this for a real connection drop mid-load, which a short Docker pause cannot cause: the
+    /// heartbeat is longer than the pause, so the connection never drops.
     /// </summary>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
-    public Task PauseAsync(CancellationToken cancellationToken)
-        => _container.PauseAsync(cancellationToken);
+    public async Task CloseClientConnectionsAsync(CancellationToken cancellationToken)
+    {
+        ExecResult result = await _container.ExecAsync(
+            new List<string> { "rabbitmqctl", "close_all_connections", "--global", "integration test outage" },
+            cancellationToken);
 
-    /// <summary>Thaws the broker (Docker unpause) so it answers again on the same mapped port.</summary>
-    /// <param name="cancellationToken">A token to cancel the operation.</param>
-    public Task UnpauseAsync(CancellationToken cancellationToken)
-        => _container.UnpauseAsync(cancellationToken);
+        if (result.ExitCode != 0)
+        {
+            throw new InvalidOperationException(
+                $"rabbitmqctl close_all_connections failed with exit code {result.ExitCode}: {result.Stderr}");
+        }
+    }
 
     /// <summary>
     /// Builds the bus configuration for the running container's <c>Bus:Connection</c> section: the
