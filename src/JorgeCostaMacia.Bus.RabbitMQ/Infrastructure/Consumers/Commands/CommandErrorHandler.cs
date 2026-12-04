@@ -96,7 +96,9 @@ internal sealed class CommandErrorHandler<TCommand, TCommandHandler> :
         {
             Result = ErrorResult.Unhandled;
         }
-        catch (RabbitMQClientException produce)
+        // a broker the producer cannot reach (BrokerUnreachableException is an IOException) is transient too:
+        // the delivery redelivers instead of going to the fault lane.
+        catch (Exception produce) when (produce is RabbitMQClientException or IOException)
         {
             using (BusLogger.DescriptionContext(BusLoggerDescriptions.DeliveryNotAcked))
             {

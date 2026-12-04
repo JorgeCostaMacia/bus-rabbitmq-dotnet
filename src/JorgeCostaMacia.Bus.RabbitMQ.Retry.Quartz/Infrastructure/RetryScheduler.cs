@@ -19,10 +19,12 @@ namespace JorgeCostaMacia.Bus.RabbitMQ.Retry.Quartz.Infrastructure;
 /// parked in the store as the dead-letter, with no conversion write (see <see cref="RetryJob"/>).
 /// </para>
 /// <para>
-/// The job is keyed <c>{messageId}:{retryCount}</c> in the exchange's group and parked with
+/// The job is keyed <c>{queue}:{messageId}:{retryCount}</c> in the exchange's group and parked with
 /// <c>replace</c> — last write wins: an at-least-once duplicate delivery of the same failure
 /// re-parks the same key, overwriting job and trigger with a fresh ladder (and reviving a
-/// dead-letter parked under that key instead of silently skipping it).
+/// dead-letter parked under that key instead of silently skipping it). The queue keeps the
+/// subscribers of one event apart: they all receive the same message id, and each one's retry
+/// targets only its own queue.
 /// </para>
 /// </remarks>
 internal sealed class RetryScheduler : IRetryScheduler
@@ -52,7 +54,7 @@ internal sealed class RetryScheduler : IRetryScheduler
     {
         IScheduler scheduler = await _schedulerFactory.GetScheduler(cancellationToken);
 
-        string identity = $"{MessageId(headers)}:{RetryCount(headers)}";
+        string identity = $"{queue}:{MessageId(headers)}:{RetryCount(headers)}";
 
         IJobDetail job = JobBuilder.Create<RetryJob>()
             .WithIdentity(identity, exchange)

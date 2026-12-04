@@ -9,8 +9,8 @@ namespace JorgeCostaMacia.Bus.RabbitMQ.Retry.Quartz.IntegrationTests;
 /// <summary>
 /// The shared infrastructure for the scheduled-retry suite: boots one ephemeral, plain-AMQP
 /// <see cref="RabbitMqContainer"/> and one ephemeral <see cref="PostgreSqlContainer"/> (both from
-/// pinned images), creates the Quartz ADO tables in Postgres so the persistent store has its schema,
-/// and disposes both when the fixture tears down. Shared across the test class as an
+/// pinned images), and disposes both when the fixture tears down — the Quartz store provisions its own
+/// schema in Postgres. Shared across the test class as an
 /// <see cref="IClassFixture{TFixture}"/> so the pair starts once, not once per test.
 /// </summary>
 public sealed class RetryQuartzFixture : IAsyncLifetime

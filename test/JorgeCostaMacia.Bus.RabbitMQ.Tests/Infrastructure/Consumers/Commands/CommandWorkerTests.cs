@@ -355,8 +355,8 @@ public sealed class CommandWorkerTests
     [Fact]
     public async Task StopAsync_AChannelCloseAfterTheStop_LogsNoWarning()
     {
-        // the channel's own dispose raises the shutdown event on a clean stop: not a death — the
-        // worker is already stopping and logs no warning.
+        // a broker close that races the stop: the worker is already stopping and logs no warning. A peer
+        // close, not the Application one of the worker's own dispose, so only the stop guard keeps it quiet.
         ConsumerChannelFake channel = new ConsumerChannelFake();
         RecordingLogger<CommandWorker<TestCommand, RecordingCommandHandler>> logger
             = new RecordingLogger<CommandWorker<TestCommand, RecordingCommandHandler>>();
@@ -364,7 +364,7 @@ public sealed class CommandWorkerTests
 
         await worker.StartAsync(TestContext.Current.CancellationToken);
         await worker.StopAsync(TestContext.Current.CancellationToken);
-        await channel.CloseAsync(new ShutdownEventArgs(ShutdownInitiator.Application, 200, "Goodbye"));
+        await channel.CloseAsync(new ShutdownEventArgs(ShutdownInitiator.Peer, 320, "CONNECTION_FORCED"));
 
         Assert.DoesNotContain(logger.Logged, log => log.Message == "ChannelClosed");
     }
@@ -491,6 +491,55 @@ public sealed class CommandWorkerTests
     }
 
     [Fact]
+    public async Task StartAsync_AResurrectionAttemptFails_DisposesItsChannelAndRetries()
+    {
+        // the first attempt opens a channel whose declare fails: that channel is disposed, not leaked,
+        // and the next backoff step rebuilds on a fresh one.
+        ConsumerChannelFake replacement = new ConsumerChannelFake();
+        ConsumerChannelFake failing = new ConsumerChannelFake()
+        {
+            DeclareFailure = new InvalidOperationException("PRECONDITION_FAILED"),
+            Next = replacement
+        };
+        ConsumerChannelFake channel = new ConsumerChannelFake() { Next = failing };
+        CommandWorker<TestCommand, RecordingCommandHandler> worker = Worker(channel);
+        worker.ResurrectionBackoff = new TimeSpan[] { TimeSpan.FromMilliseconds(1) };
+
+        await worker.StartAsync(TestContext.Current.CancellationToken);
+        await channel.CloseAsync(new ShutdownEventArgs(ShutdownInitiator.Peer, 404, "NOT_FOUND"));
+        await WaitUntil(() => channel.Disposed);
+
+        Assert.Equal(3, channel.Created);
+        Assert.True(failing.Disposed);
+        Assert.True(replacement.Declared);
+        Assert.False(replacement.Disposed);
+
+        await worker.StopAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task StartAsync_TheBrokerCancelsTheConsumerWhileARecoveryRuns_StillRebuilds()
+    {
+        // a broker cancel that arrives while the resurrection of a shutdown is waiting: recovery reopens
+        // the channel, but the cancelled consumer leaves it deaf — the cancel must not be folded away.
+        ConsumerChannelFake replacement = new ConsumerChannelFake();
+        ConsumerChannelFake channel = new ConsumerChannelFake() { Next = replacement };
+        CommandWorker<TestCommand, RecordingCommandHandler> worker = Worker(channel);
+        worker.ResurrectionBackoff = new TimeSpan[] { TimeSpan.FromMilliseconds(50) };
+
+        await worker.StartAsync(TestContext.Current.CancellationToken);
+        await channel.CloseAsync(new ShutdownEventArgs(ShutdownInitiator.Library, 320, "CONNECTION_FORCED"));
+        channel.IsOpen = true; // automatic recovery revived it
+        await channel.CloseAsync(null);
+        await WaitUntil(() => channel.Disposed);
+
+        Assert.Equal(2, channel.Created);
+        Assert.True(replacement.Declared);
+
+        await worker.StopAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
     public async Task StopAsync_AChannelCloseAfterTheStop_DoesNotResurrect()
     {
         // the shutdown event racing a stop: the worker is already stopping — no warning, and no
@@ -503,7 +552,7 @@ public sealed class CommandWorkerTests
 
         await worker.StartAsync(TestContext.Current.CancellationToken);
         await worker.StopAsync(TestContext.Current.CancellationToken);
-        await channel.CloseAsync(new ShutdownEventArgs(ShutdownInitiator.Application, 200, "Goodbye"));
+        await channel.CloseAsync(new ShutdownEventArgs(ShutdownInitiator.Peer, 320, "CONNECTION_FORCED"));
 
         await Task.Delay(TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken);
 

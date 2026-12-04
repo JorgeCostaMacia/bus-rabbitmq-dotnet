@@ -47,6 +47,10 @@ internal abstract class ConsumerWorker<TContext, THandler> : IHostedService
 
     private IConsumerChannel? _channel;
     private int _resurrecting;
+    private int _deathPending;
+    private int _cancellations;
+    private int _cancellationsHandled;
+    private Task _resurrection = Task.CompletedTask;
 
     /// <summary>Creates the consumer over the channel factory, the scope factory, the logger and its
     /// topology.</summary>
@@ -151,8 +155,9 @@ internal abstract class ConsumerWorker<TContext, THandler> : IHostedService
 
     /// <summary>
     /// The channel (or its consumer) died under the worker: the death is logged with the shutdown
-    /// reason in the context, nothing is torn down, and a single resurrection is started — overlapping
-    /// death events fold into the one already running. A clean stop stays silent and resurrects nothing.
+    /// reason in the context, nothing is torn down, and it is recorded for the resurrection — started
+    /// here unless one is already running, which then takes this death in its next pass. A clean stop
+    /// stays silent and resurrects nothing.
     /// </summary>
     /// <param name="reason">The shutdown reason, or <see langword="null"/> when the broker cancelled the consumer
     /// without one.</param>
@@ -177,92 +182,159 @@ internal abstract class ConsumerWorker<TContext, THandler> : IHostedService
             _logger.LogWarning("ChannelClosed");
         }
 
-        if (Interlocked.CompareExchange(ref _resurrecting, 1, 0) == 0)
+        if (reason is null)
         {
-            _ = ResurrectAsync(consumerCancelled: reason is null);
+            Interlocked.Increment(ref _cancellations);
         }
+
+        Volatile.Write(ref _deathPending, 1);
+        StartResurrection();
 
         return Task.CompletedTask;
     }
 
+    /// <summary>Starts the resurrection unless one is already running — that one takes the recorded death in its
+    /// next pass.</summary>
+    private void StartResurrection()
+    {
+        if (Interlocked.CompareExchange(ref _resurrecting, 1, 0) == 0)
+        {
+            _resurrection = ResurrectAsync();
+        }
+    }
+
     /// <summary>
-    /// Resurrects the dead channel — wait, check, then act. The client's automatic recovery already
-    /// restores channels and consumers after a connection-level drop (the same channel comes back open
-    /// with its consumer re-registered), but not a channel closed by a channel-level exception nor a
-    /// consumer the broker cancelled — and resurrecting blindly would double-subscribe when recovery
-    /// also acts. So each pass waits out a backoff step first, then: a stop ends the loop; after a
-    /// channel shutdown, a channel recovery reopened is left alone; a <b>cancelled consumer</b>
-    /// (e.g. its queue deleted) leaves the channel open but deaf, so it always rebuilds — the open
-    /// channel proves nothing there. The rebuild is a new channel from the factory, same topology,
-    /// same handler, the old one disposed. A failed attempt just waits for the next step, silently:
-    /// the death already logged its warning, and per-attempt noise groups nothing.
+    /// Runs one restore pass per recorded death until none is left, so a death that arrives while a
+    /// pass runs — the new channel dying, or the broker cancelling the consumer — is never folded away.
+    /// A death recorded between the last check and the release of the flag starts a new resurrection.
     /// </summary>
-    /// <param name="consumerCancelled">Whether the death was the broker cancelling the consumer (no shutdown reason) —
-    /// the channel stays open, so the recovery check is skipped.</param>
-    private async Task ResurrectAsync(bool consumerCancelled)
+    private async Task ResurrectAsync()
     {
         try
         {
-            for (int attempt = 0; ; attempt++)
+            while (Interlocked.Exchange(ref _deathPending, 0) == 1)
             {
-                try
-                {
-                    await Task.Delay(
-                        ResurrectionBackoff[Math.Min(attempt, ResurrectionBackoff.Count - 1)],
-                        _stopping.Token);
-                }
-                catch (OperationCanceledException)
+                if (!await RestoreAsync())
                 {
                     return;
-                }
-
-                if (_stopping.IsCancellationRequested)
-                {
-                    return;
-                }
-
-                if (!consumerCancelled && _channel!.IsOpen)
-                {
-                    return;
-                }
-
-                try
-                {
-                    IConsumerChannel channel = await _channelFactory.CreateAsync(_stopping.Token);
-
-                    await channel.DeclareAsync(_exchange, _exchangeType, _queue, _prefetchCount, _stopping.Token);
-                    await channel.ConsumeAsync(
-                        _queue,
-                        args => OnReceivedAsync(channel, args),
-                        OnClosedAsync,
-                        _stopping.Token);
-
-                    IConsumerChannel dead = _channel!;
-                    _channel = channel;
-
-                    await dead.DisposeAsync();
-
-                    using (BusLogger.WorkerContext(_exchange, _queue))
-                    using (BusLogger.DescriptionContext(BusLoggerDescriptions.ConsumerChannelRestored))
-                    {
-                        _logger.LogInformation("ChannelRestored");
-                    }
-
-                    return;
-                }
-                catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
-                {
-                    return;
-                }
-                catch (Exception)
-                {
-                    // the attempt failed — the next backoff step retries; the death already logged.
                 }
             }
         }
         finally
         {
             Interlocked.Exchange(ref _resurrecting, 0);
+        }
+
+        if (Volatile.Read(ref _deathPending) == 1 && !_stopping.IsCancellationRequested)
+        {
+            StartResurrection();
+        }
+    }
+
+    /// <summary>
+    /// Restores the dead channel — wait, check, then act. The client's automatic recovery already
+    /// restores channels and consumers after a connection-level drop (the same channel comes back open
+    /// with its consumer re-registered), but not a channel closed by a channel-level exception nor a
+    /// consumer the broker cancelled — and resurrecting blindly would double-subscribe when recovery
+    /// also acts. So each attempt waits out a backoff step first, then: a stop ends the loop; after a
+    /// channel shutdown, a channel recovery reopened is left alone; a <b>cancelled consumer</b>
+    /// (e.g. its queue deleted) leaves the channel open but deaf, so it always rebuilds — the open
+    /// channel proves nothing there. The rebuild is a new channel from the factory, same topology,
+    /// same handler, the old one disposed. A failed attempt disposes the channel it opened and waits
+    /// for the next step, silently: the death already logged its warning, and per-attempt noise groups
+    /// nothing.
+    /// </summary>
+    /// <returns><see langword="false"/> when the worker is stopping.</returns>
+    private async Task<bool> RestoreAsync()
+    {
+        for (int attempt = 0; ; attempt++)
+        {
+            try
+            {
+                await Task.Delay(
+                    ResurrectionBackoff[Math.Min(attempt, ResurrectionBackoff.Count - 1)],
+                    _stopping.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                return false;
+            }
+
+            if (_stopping.IsCancellationRequested)
+            {
+                return false;
+            }
+
+            // the cancellations seen before this attempt: one that arrives later is a new death and gets
+            // its own pass.
+            int cancellations = Volatile.Read(ref _cancellations);
+
+            if (cancellations == _cancellationsHandled && _channel!.IsOpen)
+            {
+                return true;
+            }
+
+            IConsumerChannel? opened = null;
+
+            try
+            {
+                opened = await _channelFactory.CreateAsync(_stopping.Token);
+
+                IConsumerChannel channel = opened;
+
+                await channel.DeclareAsync(_exchange, _exchangeType, _queue, _prefetchCount, _stopping.Token);
+                await channel.ConsumeAsync(
+                    _queue,
+                    args => OnReceivedAsync(channel, args),
+                    OnClosedAsync,
+                    _stopping.Token);
+
+                IConsumerChannel dead = _channel!;
+                _channel = channel;
+                _cancellationsHandled = cancellations;
+                opened = null; // adopted: the worker owns it now
+
+                await DisposeQuietly(dead);
+
+                using (BusLogger.WorkerContext(_exchange, _queue))
+                using (BusLogger.DescriptionContext(BusLoggerDescriptions.ConsumerChannelRestored))
+                {
+                    _logger.LogInformation("ChannelRestored");
+                }
+
+                return true;
+            }
+            catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
+            {
+                return false;
+            }
+            catch (Exception)
+            {
+                // the attempt failed — the next backoff step retries; the death already logged.
+            }
+            finally
+            {
+                if (opened is not null)
+                {
+                    await DisposeQuietly(opened);
+                }
+            }
+        }
+    }
+
+    /// <summary>Disposes a channel the worker no longer uses: the dead one a resurrection replaced, or one a failed
+    /// attempt opened but never adopted, so no attempt leaks a channel. A failure to dispose it is not news: the
+    /// death already logged.</summary>
+    /// <param name="channel">The channel to dispose.</param>
+    private static async Task DisposeQuietly(IConsumerChannel channel)
+    {
+        try
+        {
+            await channel.DisposeAsync();
+        }
+        catch (Exception)
+        {
+            // the channel was already broken — nothing to add.
         }
     }
 
@@ -520,8 +592,9 @@ internal abstract class ConsumerWorker<TContext, THandler> : IHostedService
     }
 
     /// <summary>
-    /// Stops consuming and closes the channel — whichever the field holds at that moment: a resurrection
-    /// still mid-flight exits on the stopping token. The stop is signalled and the channel disposed, but the
+    /// Stops consuming and closes the channel: a resurrection still mid-flight exits on the stopping token
+    /// and is awaited first, so it cannot install a channel after the stop. The stop is signalled and the
+    /// channel disposed, but the
     /// token source is deliberately not disposed: a delivery still in flight reads it (its cancellation
     /// is what makes it leave the delivery unacked to redeliver), and disposing it under that read is a
     /// shutdown-time race for no gain — a worker is an app-lifetime singleton, so the token source holds
@@ -530,6 +603,7 @@ internal abstract class ConsumerWorker<TContext, THandler> : IHostedService
     public async Task StopAsync(CancellationToken cancellationToken)
     {
         await _stopping.CancelAsync();
+        await _resurrection;
 
         if (_channel is not null)
         {

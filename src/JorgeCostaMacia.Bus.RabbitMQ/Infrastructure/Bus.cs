@@ -103,8 +103,9 @@ internal sealed class Bus : IBus
         where T : Event
         => Produce(messages, transport, cancellationToken);
 
-    /// <summary>Publishes a message with a fresh envelope to its exchange.</summary>
-    private Task Produce<TMessage>(
+    /// <summary>Publishes a message with a fresh envelope to its exchange. Asynchronous throughout, so an unmapped type
+    /// or a serialization failure faults the task instead of throwing out of a batch's enumeration.</summary>
+    private async Task Produce<TMessage>(
         TMessage message,
         CancellationToken cancellationToken
     )
@@ -112,7 +113,7 @@ internal sealed class Bus : IBus
     {
         string exchange = Exchange(message);
 
-        return _producer.Produce(
+        await _producer.Produce(
             exchange,
             RoutingKey,
             JsonSerializer.SerializeToUtf8Bytes(message, message.GetType(), BusSerializer.Options),
@@ -120,8 +121,9 @@ internal sealed class Bus : IBus
             cancellationToken);
     }
 
-    /// <summary>Publishes a message continuing an inbound flow to its exchange.</summary>
-    private Task Produce<TMessage>(
+    /// <summary>Publishes a message continuing an inbound flow to its exchange. Asynchronous throughout, like the fresh
+    /// one.</summary>
+    private async Task Produce<TMessage>(
         TMessage message,
         ITransport transport,
         CancellationToken cancellationToken
@@ -130,7 +132,7 @@ internal sealed class Bus : IBus
     {
         string exchange = Exchange(message);
 
-        return _producer.Produce(
+        await _producer.Produce(
             exchange,
             RoutingKey,
             JsonSerializer.SerializeToUtf8Bytes(message, message.GetType(), BusSerializer.Options),

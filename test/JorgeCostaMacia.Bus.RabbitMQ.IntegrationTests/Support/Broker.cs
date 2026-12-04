@@ -121,6 +121,86 @@ internal static class Broker
         return null;
     }
 
+    /// <summary>
+    /// Reads the state of a queue (its ready messages and its consumers) with a passive declare on a fresh channel.
+    /// A queue that does not exist makes the broker close that channel only, and the result is
+    /// <see langword="null"/>.
+    /// </summary>
+    /// <param name="connection">The open connection.</param>
+    /// <param name="queue">The queue to read.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>The queue state, or <see langword="null"/> when the queue does not exist.</returns>
+    public static async Task<QueueDeclareOk?> InspectAsync(
+        IConnection connection,
+        string queue,
+        CancellationToken cancellationToken
+    )
+    {
+        await using IChannel channel = await connection.CreateChannelAsync(cancellationToken: cancellationToken);
+
+        try
+        {
+            return await channel.QueueDeclarePassiveAsync(queue, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (RabbitMQClientException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Waits until a queue holds at least <paramref name="expected"/> ready messages, then gets all of them back
+    /// (auto-acked). Returns the messages it got, which are fewer than expected when the timeout elapses first.
+    /// </summary>
+    /// <param name="connection">The open connection.</param>
+    /// <param name="queue">The queue to read (e.g. <c>{queue}.error</c>, born on the first park).</param>
+    /// <param name="expected">The number of messages to wait for.</param>
+    /// <param name="timeout">How long to wait for the messages.</param>
+    /// <param name="cancellationToken">A token to cancel the operation.</param>
+    /// <returns>Every message the queue held.</returns>
+    public static async Task<IReadOnlyList<BasicGetResult>> WaitForMessagesAsync(
+        IConnection connection,
+        string queue,
+        int expected,
+        TimeSpan timeout,
+        CancellationToken cancellationToken
+    )
+    {
+        DateTime deadline = DateTime.UtcNow.Add(timeout);
+
+        while (DateTime.UtcNow < deadline)
+        {
+            QueueDeclareOk? state = await InspectAsync(connection, queue, cancellationToken);
+
+            if (state is not null && state.MessageCount >= expected)
+            {
+                break;
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(200), cancellationToken);
+        }
+
+        List<BasicGetResult> messages = new List<BasicGetResult>();
+
+        if (await InspectAsync(connection, queue, cancellationToken) is null)
+        {
+            return messages;
+        }
+
+        await using IChannel channel = await connection.CreateChannelAsync(cancellationToken: cancellationToken);
+
+        while (await channel.BasicGetAsync(queue, autoAck: true, cancellationToken) is { } message)
+        {
+            messages.Add(message);
+        }
+
+        return messages;
+    }
+
     /// <summary>Reads a header's text from a parked delivery — the bus writes the <c>jcm-*</c> headers as AMQP longstr
     /// (a byte array on the wire), so a byte array is decoded as UTF-8, and anything else falls back to its
     /// text.</summary>

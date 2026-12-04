@@ -22,6 +22,7 @@ internal enum ErrorResult
     /// <summary>Parked to the error queue.</summary>
     Parked,
 
-    /// <summary>The delivery's envelope or body is unreadable — the fault handler takes the relay.</summary>
+    /// <summary>The error lane itself broke (e.g. the delivery's envelope is unreadable) — the fault handler takes the
+    /// relay.</summary>
     Faulted
 }

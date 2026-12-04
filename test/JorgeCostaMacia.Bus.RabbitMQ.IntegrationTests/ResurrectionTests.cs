@@ -5,7 +5,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using RabbitMQ.Client;
-using RabbitMQ.Client.Exceptions;
 
 namespace JorgeCostaMacia.Bus.RabbitMQ.IntegrationTests;
 
@@ -20,6 +19,10 @@ public sealed class ResurrectionTests : IClassFixture<RabbitMqFixture>
 {
     private const string Exchange = "resurrection-tests";
     private const string Queue = "resurrection-tests.handler";
+
+    // The worker's second resurrection step is ten seconds: a double subscription from a second pass would show
+    // within it.
+    private static readonly TimeSpan _pastNextBackoffStep = TimeSpan.FromSeconds(11);
 
     private readonly RabbitMqFixture _fixture;
 
@@ -117,7 +120,9 @@ public sealed class ResurrectionTests : IClassFixture<RabbitMqFixture>
 
     /// <summary>
     /// Waits until the queue exists again with a consumer subscribed — the observable proof the worker
-    /// resurrected (the first backoff step is five real seconds, so the timeout is generous).
+    /// resurrected (the first backoff step is five real seconds, so the timeout is generous). Then it checks for
+    /// longer than the next backoff step (ten seconds) that the queue keeps exactly one consumer: a second
+    /// subscription by the same worker would show as two.
     /// </summary>
     private static async Task WaitForResurrectionAsync(
         IConnection admin,
@@ -125,28 +130,30 @@ public sealed class ResurrectionTests : IClassFixture<RabbitMqFixture>
     )
     {
         DateTime deadline = DateTime.UtcNow.AddSeconds(30);
+        uint consumers = 0;
 
-        while (DateTime.UtcNow < deadline)
+        while (DateTime.UtcNow < deadline && consumers == 0)
         {
-            await using IChannel channel = await admin.CreateChannelAsync(cancellationToken: cancellationToken);
+            // null while the queue is not back yet.
+            consumers = (await Broker.InspectAsync(admin, Queue, cancellationToken))?.ConsumerCount ?? 0;
 
-            try
+            if (consumers == 0)
             {
-                QueueDeclareOk declared = await channel.QueueDeclarePassiveAsync(Queue, cancellationToken);
-
-                if (declared.ConsumerCount >= 1)
-                {
-                    return;
-                }
+                await Task.Delay(TimeSpan.FromMilliseconds(300), cancellationToken);
             }
-            catch (RabbitMQClientException)
-            {
-                // the queue is not back yet — the passive declare closed this channel; the next pass opens a fresh one.
-            }
-
-            await Task.Delay(TimeSpan.FromMilliseconds(300), cancellationToken);
         }
 
-        Assert.Fail("The consumer did not resurrect within 30 seconds.");
+        Assert.True(consumers >= 1, "The consumer did not resurrect within 30 seconds.");
+
+        DateTime settledAt = DateTime.UtcNow.Add(_pastNextBackoffStep);
+
+        do
+        {
+            consumers = (await Broker.InspectAsync(admin, Queue, cancellationToken))?.ConsumerCount ?? 0;
+            Assert.Equal(1u, consumers);
+
+            await Task.Delay(TimeSpan.FromMilliseconds(500), cancellationToken);
+        }
+        while (DateTime.UtcNow < settledAt);
     }
 }

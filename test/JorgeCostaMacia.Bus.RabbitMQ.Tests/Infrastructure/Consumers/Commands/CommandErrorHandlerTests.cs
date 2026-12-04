@@ -156,6 +156,96 @@ public sealed class CommandErrorHandlerTests
     }
 
     [Fact]
+    public async Task Handle_APositiveSecondStep_SchedulesTheRetryAtItsDelay()
+    {
+        // a mixed ladder: the step is picked by the retry count, and its own delay sets the time.
+        ErrorHandler sut = CommandError(ImmutableList.Create(TimeSpan.Zero, TimeSpan.FromMinutes(5)));
+        DateTime before = DateTime.UtcNow;
+
+        await sut.Handle(
+            new CommandErrorContext<TestCommand>(
+                new TestCommand("pepe"),
+                Deliveries.Transport(retryCount: 1),
+                new InvalidOperationException()),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(ErrorResult.Scheduled, sut.Result);
+        (_, _, _, IReadOnlyDictionary<string, string> headers, DateTime scheduledAt) = Assert.Single(
+            _scheduler.Scheduled);
+        Assert.InRange(scheduledAt, before.AddMinutes(5), DateTime.UtcNow.AddMinutes(5));
+        Assert.Equal("2", Deliveries.Header(headers, TransportHeaders.RetryCount));
+    }
+
+    [Fact]
+    public async Task Handle_AZeroSecondStep_RepublishesAtOnce()
+    {
+        ErrorHandler sut = CommandError(ImmutableList.Create(TimeSpan.FromMinutes(5), TimeSpan.Zero));
+
+        await sut.Handle(
+            new CommandErrorContext<TestCommand>(
+                new TestCommand("pepe"),
+                Deliveries.Transport(retryCount: 1),
+                new InvalidOperationException()),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(ErrorResult.Retried, sut.Result);
+        Assert.Empty(_scheduler.Scheduled);
+        Assert.Equal("2", Deliveries.Header(Assert.Single(_producer.Produced).Headers, TransportHeaders.RetryCount));
+    }
+
+    [Fact]
+    public async Task Handle_ANegativeRetryCount_ParksToTheErrorQueue()
+    {
+        ErrorHandler sut = CommandError(ImmutableList.Create(TimeSpan.Zero));
+
+        await sut.Handle(
+            new CommandErrorContext<TestCommand>(
+                new TestCommand("pepe"),
+                Deliveries.Transport(retryCount: -1),
+                new InvalidOperationException()),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(ErrorResult.Parked, sut.Result);
+        Assert.Equal($"{Deliveries.Queue}.error", Assert.Single(_producer.Produced).RoutingKey);
+    }
+
+    [Fact]
+    public async Task Handle_ADeliveryWithoutTheBusHeaders_LeavesFaulted()
+    {
+        // a foreign publisher's delivery has no retry count to read: the error lane breaks and relays it to the
+        // fault lane.
+        ErrorHandler sut = CommandError(ImmutableList.Create(TimeSpan.Zero));
+
+        await sut.Handle(
+            new CommandErrorContext<TestCommand>(
+                new TestCommand("pepe"),
+                Transport.Create(Deliveries.Args("{}"u8.ToArray(), new Dictionary<string, object?>())),
+                new InvalidOperationException()),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(ErrorResult.Faulted, sut.Result);
+        Assert.Empty(_producer.Produced);
+    }
+
+    [Fact]
+    public async Task Handle_TheBrokerIsUnreachable_LeavesUnhandled()
+    {
+        // the client reports an unreachable broker as an IOException (BrokerUnreachableException): a transient
+        // failure, so the delivery redelivers instead of going to the fault lane.
+        _producer.Failure = new IOException("unreachable");
+        ErrorHandler sut = CommandError(ImmutableList.Create(TimeSpan.Zero));
+
+        await sut.Handle(
+            new CommandErrorContext<TestCommand>(
+                new TestCommand("pepe"),
+                Deliveries.Transport(),
+                new InvalidOperationException()),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(ErrorResult.Unhandled, sut.Result);
+    }
+
+    [Fact]
     public async Task Handle_PositiveIntervalWithoutAScheduler_ParksAsTerminal()
     {
         ErrorHandler sut = CommandError(ImmutableList.Create(TimeSpan.FromMinutes(5)), scheduler: false);

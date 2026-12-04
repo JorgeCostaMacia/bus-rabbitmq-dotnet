@@ -34,6 +34,14 @@ internal sealed record TestCommand : Command
     }
 }
 
+/// <summary>A command no test maps to an exchange.</summary>
+internal sealed record UnmappedCommand : Command
+{
+    public UnmappedCommand() : base(null, null, null, null)
+    {
+    }
+}
+
 /// <summary>Event used across the tests — the serializer's constructor on top, the convenient one below.</summary>
 internal sealed record TestEvent : Event
 {

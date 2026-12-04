@@ -52,7 +52,7 @@ public record EventContext<TEvent> :
     /// <summary>UTC time when the conversation began.</summary>
     public DateTime ConversationOccurredAt => Transport.GetHeaderDateTime(TransportHeaders.ConversationOccurredAt);
 
-    /// <summary>The consumers this event targets (e.g. consumer group ids); empty means no filtering.</summary>
+    /// <summary>The consumers this event targets (their queue names); empty means no filtering.</summary>
     public ImmutableList<string> AggregateConsumers
         => Transport.GetHeaderStringList(TransportHeaders.AggregateConsumers);
 

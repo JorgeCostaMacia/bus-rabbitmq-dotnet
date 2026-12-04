@@ -64,7 +64,9 @@ internal sealed class ConsumerChannel : IConsumerChannel
     {
         AsyncEventingBasicConsumer consumer = new AsyncEventingBasicConsumer(_channel);
         consumer.ReceivedAsync += (_, args) => onReceived(args);
-        consumer.UnregisteredAsync += (_, _) => onClosed(null);
+        // the client raises Unregistered on every channel shutdown too, which ChannelShutdownAsync already
+        // reports: only an unregistration without a shutdown reason is the broker cancelling the consumer.
+        consumer.UnregisteredAsync += (_, _) => consumer.ShutdownReason is null ? onClosed(null) : Task.CompletedTask;
 
         _channel.ChannelShutdownAsync += (_, args) => onClosed(args);
 

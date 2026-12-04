@@ -6,12 +6,12 @@ namespace JorgeCostaMacia.Bus.RabbitMQ.IntegrationTests.Support;
 
 /// <summary>
 /// A command for the failure-isolation chaos test: its handler fails when the payload marks it as a
-/// poison record and succeeds otherwise, so a single batch carries both — proving a failing record is
-/// isolated to the error lane without stalling or dropping the good ones around it.
+/// poison command and succeeds otherwise, so one sequence of sends carries both — proving a failing
+/// command is isolated to the error lane without stalling or dropping the good ones around it.
 /// </summary>
 public sealed record IsolationCommand : Command
 {
-    /// <summary>The payload — a <c>good-*</c> record the handler processes, or a <c>poison-*</c> record it
+    /// <summary>The payload — a <c>good-*</c> command the handler handles, or a <c>poison-*</c> command it
     /// fails.</summary>
     public string Payload { get; init; }
 
