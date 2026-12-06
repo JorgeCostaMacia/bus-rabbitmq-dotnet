@@ -563,27 +563,64 @@ public sealed class CommandWorkerTests
     }
 
     [Fact]
-    public async Task StoppingAsync_ADeliveryInTheErrorLane_CancelsItsToken()
+    public async Task StoppingAsync_ADeliveryInTheErrorLane_KeepsItsTokenUntilTheGracePeriodRunsOut()
     {
-        // the host calls StoppingAsync on every service before any StopAsync: the in-flight work of every
-        // worker sees the stop at once, not one worker after the other.
+        // the stop stops new deliveries only: the error lane in flight keeps its token and can finish its work.
+        // When the host's shutdown timeout runs out, its token is cancelled and the delivery stays unsettled.
         _handler.Failure = new InvalidOperationException("boom");
         CapturingCommandErrorHandler errorHandler = new CapturingCommandErrorHandler() { WaitForStop = true };
         ConsumerChannelFake channel = new ConsumerChannelFake();
         CommandWorker<TestCommand, RecordingCommandHandler> worker = Worker(channel, errorHandler: errorHandler);
+        using CancellationTokenSource grace = CancellationTokenSource.CreateLinkedTokenSource(
+            TestContext.Current.CancellationToken);
 
         await worker.StartAsync(TestContext.Current.CancellationToken);
         Task delivering = channel.DeliverAsync(Deliveries.Delivery(new TestCommand("pepe")));
         await errorHandler.Entered.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
-        await worker.StoppingAsync(TestContext.Current.CancellationToken);
+        await worker.StoppingAsync(grace.Token);
+        Task stopping = worker.StopAsync(grace.Token);
+
+        Assert.False(errorHandler.Token.IsCancellationRequested);
+        Assert.False(delivering.IsCompleted);
+
+        await grace.CancelAsync();
+        await stopping.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
         await delivering.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
+        Assert.True(errorHandler.Token.IsCancellationRequested);
         Assert.Empty(channel.Acked);
         Assert.Empty(channel.Nacked);
-        Assert.False(channel.Disposed);
+    }
 
-        await worker.StopAsync(TestContext.Current.CancellationToken);
+    [Fact]
+    public async Task StoppingAsync_AHandlerInFlight_KeepsItsTokenUntilTheGracePeriodRunsOut()
+    {
+        // the host calls StoppingAsync on every service before any StopAsync: the handler in flight is not
+        // cancelled by the stop, only by the end of the host's shutdown timeout.
+        TaskCompletionSource release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _handler.Release = release.Task;
+        ConsumerChannelFake channel = new ConsumerChannelFake();
+        CommandWorker<TestCommand, RecordingCommandHandler> worker = Worker(channel);
+        using CancellationTokenSource grace = CancellationTokenSource.CreateLinkedTokenSource(
+            TestContext.Current.CancellationToken);
+
+        await worker.StartAsync(TestContext.Current.CancellationToken);
+        Task delivering = channel.DeliverAsync(Deliveries.Delivery(new TestCommand("pepe")));
+        await _handler.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        await worker.StoppingAsync(grace.Token);
+        Task stopping = worker.StopAsync(grace.Token);
+
+        Assert.False(_handler.Token.IsCancellationRequested);
+
+        await grace.CancelAsync();
+        await stopping.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        Assert.True(_handler.Token.IsCancellationRequested);
+
+        release.SetResult();
+        await delivering.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -699,10 +736,49 @@ public sealed class CommandWorkerTests
     }
 
     [Fact]
-    public async Task StartAsync_ShutdownDuringErrorHandling_LeavesItUnackedWithoutNack()
+    public async Task StartAsync_TheGracePeriodRunsOutDuringErrorHandling_LeavesItUnackedWithoutNack()
     {
-        // the app shuts down while the error lane runs: the cancellation is not a failure — the
-        // delivery is left unacked, without nack, for the broker to requeue on channel close.
+        // the host's shutdown timeout runs out while the error lane runs: the cancellation is not a failure — the
+        // delivery is left unacked, without nack, for the broker to requeue when the abandoned channel closes.
+        _handler.Failure = new InvalidOperationException("boom");
+        StoppingCommandErrorHandler errorHandler = new StoppingCommandErrorHandler();
+        ConsumerChannelFake channel = new ConsumerChannelFake();
+        CommandWorker<TestCommand, RecordingCommandHandler> worker = Worker(channel, errorHandler: errorHandler);
+        errorHandler.Stop = () => worker.StopAsync(new CancellationToken(canceled: true));
+
+        await worker.StartAsync(TestContext.Current.CancellationToken);
+        await channel.DeliverAsync(Deliveries.Delivery(new TestCommand("pepe")));
+        await errorHandler.Stopping!.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        Assert.Empty(channel.Acked);
+        Assert.Empty(channel.Nacked);
+        Assert.Empty(_producer.Produced);
+    }
+
+    [Fact]
+    public async Task StartAsync_TheGracePeriodRunsOutDuringAFaultPark_LeavesItUnackedWithoutNack()
+    {
+        // the host's shutdown timeout runs out while the fault lane parks a broken delivery: the cancellation is
+        // not a failure — the delivery is left unacked, without nack, for the broker to requeue.
+        StoppingCommandFaultHandler faultHandler = new StoppingCommandFaultHandler();
+        ConsumerChannelFake channel = new ConsumerChannelFake();
+        CommandWorker<TestCommand, RecordingCommandHandler> worker = Worker(channel, faultHandler: faultHandler);
+        faultHandler.Stop = () => worker.StopAsync(new CancellationToken(canceled: true));
+
+        await worker.StartAsync(TestContext.Current.CancellationToken);
+        await channel.DeliverAsync(Deliveries.Garbage());
+        await faultHandler.Stopping!.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        Assert.Empty(channel.Acked);
+        Assert.Empty(channel.Nacked);
+        Assert.Empty(_producer.Produced);
+    }
+
+    [Fact]
+    public async Task StopAsync_TheErrorLaneFinishesWithinTheGracePeriod_SettlesTheDelivery()
+    {
+        // the stop begins while the error lane runs, with time left: the error lane is not cancelled and reaches
+        // its verdict (here unhandled, so a nack with requeue) on the still-open channel, before the stop closes it.
         _handler.Failure = new InvalidOperationException("boom");
         StoppingCommandErrorHandler errorHandler = new StoppingCommandErrorHandler();
         ConsumerChannelFake channel = new ConsumerChannelFake();
@@ -713,29 +789,9 @@ public sealed class CommandWorkerTests
         await channel.DeliverAsync(Deliveries.Delivery(new TestCommand("pepe")));
         await errorHandler.Stopping!.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
-        Assert.Empty(channel.Acked);
-        Assert.Empty(channel.Nacked);
-        Assert.Empty(_producer.Produced);
-        Assert.True(channel.Disposed);
-    }
-
-    [Fact]
-    public async Task StartAsync_ShutdownDuringAFaultPark_LeavesItUnackedWithoutNack()
-    {
-        // the app shuts down while the fault lane is parking a broken delivery: the cancellation is
-        // not a failure — the delivery is left unacked, without nack, for the broker to requeue.
-        StoppingCommandFaultHandler faultHandler = new StoppingCommandFaultHandler();
-        ConsumerChannelFake channel = new ConsumerChannelFake();
-        CommandWorker<TestCommand, RecordingCommandHandler> worker = Worker(channel, faultHandler: faultHandler);
-        faultHandler.Stop = () => worker.StopAsync(TestContext.Current.CancellationToken);
-
-        await worker.StartAsync(TestContext.Current.CancellationToken);
-        await channel.DeliverAsync(Deliveries.Garbage());
-        await faultHandler.Stopping!.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
-
-        Assert.Empty(channel.Acked);
-        Assert.Empty(channel.Nacked);
-        Assert.Empty(_producer.Produced);
+        (ulong deliveryTag, bool requeue) = Assert.Single(channel.Nacked);
+        Assert.Equal(10ul, deliveryTag);
+        Assert.True(requeue);
         Assert.True(channel.Disposed);
     }
 }

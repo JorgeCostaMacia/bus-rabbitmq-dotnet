@@ -20,12 +20,16 @@ internal sealed class RecordingCommandHandler : CommandHandler<TestCommand>
     public TaskCompletionSource Entered { get; }
         = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    /// <summary>The token the handler received.</summary>
+    public CancellationToken Token { get; private set; }
+
     public override async Task Handle(
         CommandContext<TestCommand> context,
         CancellationToken cancellationToken = default
     )
     {
         Received = context.Message;
+        Token = cancellationToken;
         Entered.TrySetResult();
 
         if (Release is not null)
