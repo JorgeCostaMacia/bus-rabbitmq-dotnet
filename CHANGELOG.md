@@ -2,6 +2,13 @@
 
 Every released version, newest first. Each entry starts with what a consumer of these packages has to do, when there is something, then lists every change that reaches them. Changes to the docs, CI, tests or build alone are not listed. Up to 5.1.1, an entry listed only what to act on, and versions with nothing to act on were not listed.
 
+## [9.0.1](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/compare/v9.0.0...v9.0.1) (2026-12-06)
+
+
+### Fixed
+
+* **consumers:** let in-flight handlers finish until the shutdown timeout ([#10](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/issues/10)) ([647cc41](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/commit/647cc41f6a9f240506085560666fd4caaa08429c))
+
 ## [9.0.0](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/compare/v8.0.0...v9.0.0) (2026-12-06)
 
 
