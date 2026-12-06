@@ -44,6 +44,7 @@ internal abstract class ConsumerWorker<TContext, THandler> : IHostedLifecycleSer
     private readonly string _queue;
     private readonly ushort _prefetchCount;
     private readonly CancellationTokenSource _stopping = new CancellationTokenSource();
+    private readonly CancellationTokenSource _abortHandling = new CancellationTokenSource();
     private readonly TaskCompletionSource _drained
         = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -164,7 +165,8 @@ internal abstract class ConsumerWorker<TContext, THandler> : IHostedLifecycleSer
     /// it calls <see cref="StopAsync"/> on any one, and it calls <see cref="StopAsync"/> one service at a time:
     /// without this, the last workers would keep starting new deliveries while the first ones stop, and the
     /// shared grace period could run out before their turn. From here on a new delivery is left unacked, not
-    /// handled, and the deliveries in progress see their token cancelled.
+    /// handled. The deliveries in progress keep their token: they finish their work, and
+    /// <see cref="StopAsync"/> cancels their token only when the host's shutdown timeout runs out.
     /// </summary>
     /// <param name="cancellationToken">A token bounding the stop.</param>
     public Task StoppingAsync(CancellationToken cancellationToken) => _stopping.CancelAsync();
@@ -374,8 +376,9 @@ internal abstract class ConsumerWorker<TContext, THandler> : IHostedLifecycleSer
     /// scope, then ack. The two steps fail into different lanes — a context that cannot be built is a
     /// malformed delivery and goes to the fault handler, while any exception thrown by the handler
     /// itself (whatever its type) goes to the error handler and its retry ladder (which still relays to
-    /// the fault handler on <see cref="ErrorResult.Faulted"/>). A shutdown cancellation leaves the
-    /// delivery unacked for the broker to requeue. Ack/nack target <paramref name="channel"/> — the
+    /// the fault handler on <see cref="ErrorResult.Faulted"/>). The handlers get a token that the stop
+    /// cancels only when the host's shutdown timeout runs out; that cancellation leaves the delivery
+    /// unacked for the broker to requeue. Ack/nack target <paramref name="channel"/> — the
     /// channel that delivered this message, captured in the consume closure — so a resurrection swapping
     /// the field mid-flight can never cross-ack the fresh channel with this channel's delivery tag.
     /// </summary>
@@ -433,9 +436,9 @@ internal abstract class ConsumerWorker<TContext, THandler> : IHostedLifecycleSer
         {
             context = CreateContext(args);
         }
-        catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
+        catch (OperationCanceledException) when (_abortHandling.IsCancellationRequested)
         {
-            // Shutting down — leave the delivery unacked for the broker to requeue on channel close.
+            // the grace period ran out: leave the delivery unacked for the broker to requeue on channel close.
             return;
         }
         catch (Exception exception)
@@ -447,11 +450,11 @@ internal abstract class ConsumerWorker<TContext, THandler> : IHostedLifecycleSer
 
         try
         {
-            await Handle(scope.ServiceProvider.GetRequiredService<THandler>(), context, _stopping.Token);
+            await Handle(scope.ServiceProvider.GetRequiredService<THandler>(), context, _abortHandling.Token);
         }
-        catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
+        catch (OperationCanceledException) when (_abortHandling.IsCancellationRequested)
         {
-            // Shutting down — leave the delivery unacked for the broker to requeue on channel close.
+            // the grace period ran out: leave the delivery unacked for the broker to requeue on channel close.
             return;
         }
         catch (Exception exception)
@@ -514,12 +517,12 @@ internal abstract class ConsumerWorker<TContext, THandler> : IHostedLifecycleSer
         try
         {
             outcome = context is not null
-                ? await HandleError(services, context, args.Body, exception, _stopping.Token)
+                ? await HandleError(services, context, args.Body, exception, _abortHandling.Token)
                 : ErrorResult.Faulted;
         }
-        catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
+        catch (OperationCanceledException) when (_abortHandling.IsCancellationRequested)
         {
-            // shutting down, not a failure: the delivery stays unacked and the broker redelivers it.
+            // the grace period ran out, not a failure: the delivery stays unacked and the broker redelivers it.
             return;
         }
         catch (Exception failure)
@@ -573,11 +576,16 @@ internal abstract class ConsumerWorker<TContext, THandler> : IHostedLifecycleSer
 
         try
         {
-            outcome = await HandleFault(services, args.Body, Transport.Create(args), exception, _stopping.Token);
+            outcome = await HandleFault(
+                services,
+                args.Body,
+                Transport.Create(args),
+                exception,
+                _abortHandling.Token);
         }
-        catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
+        catch (OperationCanceledException) when (_abortHandling.IsCancellationRequested)
         {
-            // shutting down, not a failure: the delivery stays unacked and the broker redelivers it.
+            // the grace period ran out, not a failure: the delivery stays unacked and the broker redelivers it.
             return;
         }
         catch (Exception failure)
@@ -653,9 +661,10 @@ internal abstract class ConsumerWorker<TContext, THandler> : IHostedLifecycleSer
     /// and is awaited first, so it cannot install a channel after the stop. Then the deliveries in progress
     /// are awaited, so a handler that finishes its work still acks on an open channel — closing under it would
     /// lose the ack and redeliver work already done. Only then is the channel disposed. Every wait is bounded
-    /// by <paramref name="cancellationToken"/>, the host's shutdown timeout. The token source is deliberately
-    /// not disposed: a delivery still in flight reads it, and disposing it under that read is a shutdown-time
-    /// race for no gain — a worker is an app-lifetime singleton.
+    /// by <paramref name="cancellationToken"/>, the host's shutdown timeout. The handlers in flight keep their
+    /// token until that timeout runs out; then their token is cancelled, and the worker is abandoned. The token
+    /// sources are deliberately not disposed: a delivery still in flight reads them, and disposing them under
+    /// that read is a shutdown-time race for no gain — a worker is an app-lifetime singleton.
     /// </summary>
     public async Task StopAsync(CancellationToken cancellationToken)
     {
@@ -679,8 +688,11 @@ internal abstract class ConsumerWorker<TContext, THandler> : IHostedLifecycleSer
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            // the grace period ran out: the host's stop must not wait for a channel that does not close. The
-            // broker redelivers what the channel left unacked once the process exits.
+            // the grace period ran out: the handlers in flight see their token cancelled, and the host's stop must
+            // not wait for a channel that does not close. The broker redelivers what the channel left unacked once
+            // the process exits.
+            await _abortHandling.CancelAsync();
+
             using (BusLogger.WorkerContext(_exchange, _queue))
             using (BusLogger.DescriptionContext(BusLoggerDescriptions.WorkerAbandoned))
             {

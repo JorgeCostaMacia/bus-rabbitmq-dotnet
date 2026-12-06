@@ -97,7 +97,7 @@ Every command is sent `mandatory`. A command has exactly one consumer, so a `Sen
 
 ### Shutdown
 
-Every consumer worker is an `IHostedLifecycleService`. The host calls `StoppingAsync` on every service before it calls `StopAsync` on any one, so every worker sees the stop at the same time: no worker starts new work while the others stop. A delivery in progress sees its token cancelled and stays unacked, for the broker to redeliver. `StopAsync` then waits for the channel to close, up to the host's `ShutdownTimeout`. When that time runs out, the worker logs `StopCanceled` and leaves the channel to the process exit, and the broker redelivers its unacked deliveries.
+Every consumer worker is an `IHostedLifecycleService`. The host calls `StoppingAsync` on every service before it calls `StopAsync` on any one, so every worker sees the stop at the same time: no worker starts new work while the others stop. A delivery that arrives after the stop is not handled and stays unacked, for the broker to redeliver. A delivery in progress keeps its token and finishes its work: `StopAsync` waits for it, acks it on the open channel, and then closes the channel, up to the host's `ShutdownTimeout`. When that time runs out, the token of the deliveries in progress is cancelled, the worker logs `StopCanceled` and leaves the channel to the process exit, and the broker redelivers its unacked deliveries.
 
 ## Guarantees & the consumer contract
 
