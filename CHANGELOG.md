@@ -2,6 +2,17 @@
 
 Every released version, newest first. Each entry starts with what a consumer of these packages has to do, when there is something, then lists every change that reaches them. Changes to the docs, CI, tests or build alone are not listed. Up to 5.1.1, an entry listed only what to act on, and versions with nothing to act on were not listed.
 
+## [9.0.0](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/compare/v8.0.0...v9.0.0) (2026-12-06)
+
+
+### ⚠ BREAKING CHANGES
+
+* `AddBusContext` throws `InvalidOperationException` on a duplicate handler, a queue with two handlers or a second command handler. `IBus` is a singleton. The `message` of the `.error` record is the JSON that arrived. The health check reports the failure status after a failed first open and Degraded while the broker blocks the connection. `AddRetryContext` without `AddQuartz` fails at host start.
+
+### Fixed
+
+* stop drain, one-run Quartz retries and a truthful health check ([#8](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/issues/8)) ([90092fb](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/commit/90092fbaf60806b3a117143d6038b03b91d4ac15))
+
 ## [8.0.0](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/compare/v7.0.0...v8.0.0) (2026-12-06)
 
 
