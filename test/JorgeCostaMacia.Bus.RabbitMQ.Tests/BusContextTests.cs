@@ -92,8 +92,106 @@ public sealed class BusContextTests
                 services,
                 e => e.ServiceType
                     == typeof(IProducer)).Lifetime);   // one channel per destination, shared by every scope
-        Assert.Contains(services, e => e.ServiceType == typeof(IBus));
+        Assert.Equal(
+            ServiceLifetime.Singleton,
+            Assert.Single(services, e => e.ServiceType == typeof(IBus)).Lifetime); // injectable anywhere
+        Assert.Single(services, e => e.ServiceType == typeof(IHostedService)); // the topology declarer alone
         Assert.DoesNotContain(services, e => e.ServiceType == typeof(TestCommandHandler));
+    }
+
+    [Fact]
+    public async Task AddBusContext_TheBus_IsOneInstanceAcrossScopes()
+    {
+        // a singleton over the shared producer: a handler, a hosted service and a request all get the same bus.
+        ServiceCollection services = new ServiceCollection();
+        services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
+        services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
+        services.AddBusContext(Configuration(), producer => producer.AddCommand<TestCommand>("orders"));
+
+        await using ServiceProvider provider = services.BuildServiceProvider();
+
+        using (IServiceScope first = provider.CreateScope())
+        using (IServiceScope second = provider.CreateScope())
+        {
+            Assert.Same(
+                first.ServiceProvider.GetRequiredService<IBus>(),
+                second.ServiceProvider.GetRequiredService<IBus>());
+        }
+    }
+
+    [Fact]
+    public void AddCommandHandler_TheSameHandlerTwice_Throws()
+    {
+        // a second registration would share the first one's keyed error and fault handlers.
+        InvalidOperationException exception = Assert.Throws<InvalidOperationException>(
+            () => new ServiceCollection().AddBusContext(
+                Configuration(),
+                producer => producer.AddCommand<TestCommand>("orders"),
+                consumer => consumer
+                    .AddCommandHandler<TestCommand, TestCommandHandler>("orders.handler")
+                    .AddCommandHandler<TestCommand, TestCommandHandler>("orders.handler.other")));
+
+        Assert.Contains(nameof(TestCommandHandler), exception.Message);
+    }
+
+    [Fact]
+    public void AddCommandHandler_ASecondHandlerOfTheSameCommand_Throws()
+    {
+        // a command is sent to one handler: two queues on its direct exchange would each get a copy.
+        InvalidOperationException exception = Assert.Throws<InvalidOperationException>(
+            () => new ServiceCollection().AddBusContext(
+                Configuration(),
+                producer => producer.AddCommand<TestCommand>("orders"),
+                consumer => consumer
+                    .AddCommandHandler<TestCommand, TestCommandHandler>("orders.handler")
+                    .AddCommandHandler<TestCommand, OtherCommandHandler>("orders.other.handler")));
+
+        Assert.Contains("one handler", exception.Message);
+    }
+
+    [Fact]
+    public void AddEventSubscriber_TheSameSubscriberTwice_Throws()
+    {
+        InvalidOperationException exception = Assert.Throws<InvalidOperationException>(
+            () => new ServiceCollection().AddBusContext(
+                Configuration(),
+                producer => producer.AddEvent<TestEvent>("orders.created"),
+                consumer => consumer
+                    .AddEventSubscriber<TestEvent, TestEventSubscriber>("billing.on.orders.created.subscriber")
+                    .AddEventSubscriber<TestEvent, TestEventSubscriber>("billing.on.orders.created.other")));
+
+        Assert.Contains(nameof(TestEventSubscriber), exception.Message);
+    }
+
+    [Fact]
+    public void AddEventSubscriber_TwoSubscribersOfTheSameEvent_RegistersBoth()
+    {
+        // an event fans out: each subscriber has its own queue and receives its own copy.
+        ServiceCollection services = new ServiceCollection();
+
+        services.AddBusContext(
+            Configuration(),
+            producer => producer.AddEvent<TestEvent>("orders.created"),
+            consumer => consumer
+                .AddEventSubscriber<TestEvent, TestEventSubscriber>("billing.on.orders.created.subscriber")
+                .AddEventSubscriber<TestEvent, OtherEventSubscriber>("shipping.on.orders.created.subscriber"));
+
+        Assert.Equal(3, services.Count(e => e.ServiceType == typeof(IHostedService)));
+    }
+
+    [Fact]
+    public void AddEventSubscriber_OnAQueueAHandlerAlreadyConsumes_Throws()
+    {
+        // two consumers on one queue would split its deliveries between them.
+        InvalidOperationException exception = Assert.Throws<InvalidOperationException>(
+            () => new ServiceCollection().AddBusContext(
+                Configuration(),
+                producer => producer.AddCommand<TestCommand>("orders").AddEvent<TestEvent>("orders.created"),
+                consumer => consumer
+                    .AddCommandHandler<TestCommand, TestCommandHandler>("orders.handler")
+                    .AddEventSubscriber<TestEvent, TestEventSubscriber>("orders.handler")));
+
+        Assert.Contains("orders.handler", exception.Message);
     }
 
     [Fact]

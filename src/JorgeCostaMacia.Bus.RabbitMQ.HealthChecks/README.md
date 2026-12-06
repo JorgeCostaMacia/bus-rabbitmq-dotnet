@@ -28,8 +28,9 @@ services.AddHealthChecks().AddRabbitMQBus(tags: new string[] { "ready" });
 
 The check reports:
 
-- **Healthy** — the connection is open, *or it has never been opened yet*: the bus opens it on first use (the topology worker and the consumers at host start, a send-only service on its first send), so an untouched connection is not a failure. A first open that failed also leaves it unopened: that failure surfaces in the startup logs, not here.
-- **The registration's failure status** (`Unhealthy` by default; pass `failureStatus` to soften it) — the connection has dropped; the client's automatic recovery keeps retrying, and the check flips back to healthy the moment it succeeds.
+- **Healthy** — the connection is open, *or it has never been opened yet*: the bus opens it on first use (at host start when the service maps a message or consumes a queue, otherwise on its first send), so an untouched connection is not a failure.
+- **Degraded** — the broker blocks the connection: a resource alarm (memory or disk) holds every publish until it clears. The data holds the broker's reason under `reason`.
+- **The registration's failure status** (`Unhealthy` by default; pass `failureStatus` to soften it) — the connection has dropped, or the last attempt to open it failed. The check flips back to healthy when the client's automatic recovery or the next open succeeds. A connection that the application or the broker closed on purpose (an access refusal, for example) does not recover on its own: the next use opens a new one.
 
 The check registers under the name `bus-rabbitmq` (override it with `name` when one service runs several buses).
 

@@ -44,8 +44,11 @@ internal abstract class ConsumerWorker<TContext, THandler> : IHostedLifecycleSer
     private readonly string _queue;
     private readonly ushort _prefetchCount;
     private readonly CancellationTokenSource _stopping = new CancellationTokenSource();
+    private readonly TaskCompletionSource _drained
+        = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
     private IConsumerChannel? _channel;
+    private int _inFlight;
     private int _resurrecting;
     private int _deathPending;
     private int _cancellations;
@@ -90,6 +93,10 @@ internal abstract class ConsumerWorker<TContext, THandler> : IHostedLifecycleSer
     /// resurrection runs inside the test, without widening any constructor.
     /// </summary>
     internal IReadOnlyList<TimeSpan> ResurrectionBackoff { get; set; } = _defaultResurrectionBackoff;
+
+    /// <summary>The running resurrection, or a completed task when none runs — the tests' seam to wait for it, or to
+    /// see that none started.</summary>
+    internal Task Resurrection => _resurrection;
 
     /// <summary>
     /// Consumer-side filtering hook: a filtered delivery is acked and skipped before deserializing the
@@ -156,7 +163,8 @@ internal abstract class ConsumerWorker<TContext, THandler> : IHostedLifecycleSer
     /// Signals the stop as soon as the application starts to stop. The host calls this on every service before
     /// it calls <see cref="StopAsync"/> on any one, and it calls <see cref="StopAsync"/> one service at a time:
     /// without this, the last workers would keep starting new deliveries while the first ones stop, and the
-    /// shared grace period could run out before their turn.
+    /// shared grace period could run out before their turn. From here on a new delivery is left unacked, not
+    /// handled, and the deliveries in progress see their token cancelled.
     /// </summary>
     /// <param name="cancellationToken">A token bounding the stop.</param>
     public Task StoppingAsync(CancellationToken cancellationToken) => _stopping.CancelAsync();
@@ -378,6 +386,35 @@ internal abstract class ConsumerWorker<TContext, THandler> : IHostedLifecycleSer
         BasicDeliverEventArgs args
     )
     {
+        // counted before the stop is read: a stop that starts after this line waits for this delivery to settle.
+        Interlocked.Increment(ref _inFlight);
+
+        try
+        {
+            // stopping: not handled, left unacked; the broker requeues it when the channel closes.
+            if (!_stopping.IsCancellationRequested)
+            {
+                await ReceiveAsync(channel, args);
+            }
+        }
+        finally
+        {
+            if (Interlocked.Decrement(ref _inFlight) == 0 && _stopping.IsCancellationRequested)
+            {
+                _drained.TrySetResult();
+            }
+        }
+    }
+
+    /// <summary>Builds the context, runs the handler and settles the delivery — the body of
+    /// <see cref="OnReceivedAsync"/>.</summary>
+    /// <param name="channel">The channel that delivered this message — the one every ack/nack targets.</param>
+    /// <param name="args">The delivered message.</param>
+    private async Task ReceiveAsync(
+        IConsumerChannel channel,
+        BasicDeliverEventArgs args
+    )
+    {
         using IDisposable workerScope = BusLogger.WorkerContext(_exchange, _queue);
         using IDisposable deliveryScope = BusLogger.ConsumerContext(args);
 
@@ -568,13 +605,14 @@ internal abstract class ConsumerWorker<TContext, THandler> : IHostedLifecycleSer
     }
 
     /// <summary>Acks the delivery on the channel that delivered it — it was dealt with; the delivering channel is
-    /// targeted so a resurrection swap can't cross-ack.</summary>
+    /// targeted so a resurrection swap can't cross-ack. Never cancelled by the stop: the work is done, and
+    /// <see cref="StopAsync"/> keeps the channel open until the delivery settles.</summary>
     /// <param name="channel">The channel that delivered the message.</param>
     /// <param name="args">The delivery to ack.</param>
-    private async Task Ack(
+    private static async Task Ack(
         IConsumerChannel channel,
         BasicDeliverEventArgs args
-    ) => await channel.AckAsync(args.DeliveryTag, _stopping.Token);
+    ) => await channel.AckAsync(args.DeliveryTag, CancellationToken.None);
 
     /// <summary>
     /// Nacks the delivery with requeue on the channel that delivered it — it was not dealt with and
@@ -599,11 +637,7 @@ internal abstract class ConsumerWorker<TContext, THandler> : IHostedLifecycleSer
 
         try
         {
-            await channel.NackAsync(args.DeliveryTag, requeue: true, _stopping.Token);
-        }
-        catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
-        {
-            // shutting down — leave the delivery unacked for the broker to requeue on channel close.
+            await channel.NackAsync(args.DeliveryTag, requeue: true, CancellationToken.None);
         }
         catch (Exception exception)
         {
@@ -616,20 +650,27 @@ internal abstract class ConsumerWorker<TContext, THandler> : IHostedLifecycleSer
 
     /// <summary>
     /// Stops consuming and closes the channel: a resurrection still mid-flight exits on the stopping token
-    /// and is awaited first, so it cannot install a channel after the stop. The stop is signalled and the
-    /// channel disposed, but the
-    /// token source is deliberately not disposed: a delivery still in flight reads it (its cancellation
-    /// is what makes it leave the delivery unacked to redeliver), and disposing it under that read is a
-    /// shutdown-time race for no gain — a worker is an app-lifetime singleton, so the token source holds
-    /// nothing worth eagerly reclaiming.
+    /// and is awaited first, so it cannot install a channel after the stop. Then the deliveries in progress
+    /// are awaited, so a handler that finishes its work still acks on an open channel — closing under it would
+    /// lose the ack and redeliver work already done. Only then is the channel disposed. Every wait is bounded
+    /// by <paramref name="cancellationToken"/>, the host's shutdown timeout. The token source is deliberately
+    /// not disposed: a delivery still in flight reads it, and disposing it under that read is a shutdown-time
+    /// race for no gain — a worker is an app-lifetime singleton.
     /// </summary>
     public async Task StopAsync(CancellationToken cancellationToken)
     {
         await _stopping.CancelAsync();
 
+        // a delivery that ends after this read finds the stop and completes the drain itself.
+        if (Volatile.Read(ref _inFlight) == 0)
+        {
+            _drained.TrySetResult();
+        }
+
         try
         {
             await _resurrection.WaitAsync(cancellationToken);
+            await _drained.Task.WaitAsync(cancellationToken);
 
             if (_channel is not null)
             {

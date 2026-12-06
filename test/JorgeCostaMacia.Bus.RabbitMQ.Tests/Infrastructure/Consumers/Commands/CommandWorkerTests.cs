@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.Json;
 using JorgeCostaMacia.Bus.RabbitMQ.Infrastructure.Consumers.Commands;
 using JorgeCostaMacia.Bus.RabbitMQ.Tests.Support;
 using Microsoft.Extensions.DependencyInjection;
@@ -340,33 +341,36 @@ public sealed class CommandWorkerTests
         RecordingLogger<CommandWorker<TestCommand, RecordingCommandHandler>> logger
             = new RecordingLogger<CommandWorker<TestCommand, RecordingCommandHandler>>();
         CommandWorker<TestCommand, RecordingCommandHandler> worker = Worker(channel, logger: logger);
-        worker.ResurrectionBackoff = new TimeSpan[] { TimeSpan.FromMilliseconds(1) };
+        worker.ResurrectionBackoff = new TimeSpan[] { TimeSpan.FromMinutes(1) }; // a started one would still wait
 
         await worker.StartAsync(TestContext.Current.CancellationToken);
         await channel.CloseAsync(new ShutdownEventArgs(ShutdownInitiator.Application, 200, "Goodbye"));
-        await Task.Delay(100, TestContext.Current.CancellationToken);
 
         Assert.DoesNotContain(logger.Logged, log => log.Message == "ChannelClosed");
+        Assert.True(worker.Resurrection.IsCompleted);
         Assert.Equal(1, channel.Created);
 
         await worker.StopAsync(TestContext.Current.CancellationToken);
     }
 
     [Fact]
-    public async Task StopAsync_AChannelCloseAfterTheStop_LogsNoWarning()
+    public async Task StopAsync_AChannelCloseAfterTheStop_NeitherWarnsNorResurrects()
     {
-        // a broker close that races the stop: the worker is already stopping and logs no warning. A peer
-        // close, not the Application one of the worker's own dispose, so only the stop guard keeps it quiet.
+        // a broker close that races the stop: the worker is already stopping. A peer close, not the Application
+        // one of the worker's own dispose, so only the stop guard keeps it quiet and keeps the channel dead.
         ConsumerChannelFake channel = new ConsumerChannelFake();
         RecordingLogger<CommandWorker<TestCommand, RecordingCommandHandler>> logger
             = new RecordingLogger<CommandWorker<TestCommand, RecordingCommandHandler>>();
         CommandWorker<TestCommand, RecordingCommandHandler> worker = Worker(channel, logger: logger);
+        worker.ResurrectionBackoff = new TimeSpan[] { TimeSpan.FromMinutes(1) }; // a started one would still wait
 
         await worker.StartAsync(TestContext.Current.CancellationToken);
         await worker.StopAsync(TestContext.Current.CancellationToken);
         await channel.CloseAsync(new ShutdownEventArgs(ShutdownInitiator.Peer, 320, "CONNECTION_FORCED"));
 
         Assert.DoesNotContain(logger.Logged, log => log.Message == "ChannelClosed");
+        Assert.True(worker.Resurrection.IsCompleted);
+        Assert.Equal(1, channel.Created);
     }
 
     [Fact]
@@ -475,13 +479,14 @@ public sealed class CommandWorkerTests
         RecordingLogger<CommandWorker<TestCommand, RecordingCommandHandler>> logger
             = new RecordingLogger<CommandWorker<TestCommand, RecordingCommandHandler>>();
         CommandWorker<TestCommand, RecordingCommandHandler> worker = Worker(channel, logger: logger);
-        worker.ResurrectionBackoff = new TimeSpan[] { TimeSpan.FromMilliseconds(50) };
+        worker.ResurrectionBackoff = new TimeSpan[] { TimeSpan.FromMilliseconds(1) };
 
         await worker.StartAsync(TestContext.Current.CancellationToken);
-        await channel.CloseAsync(new ShutdownEventArgs(ShutdownInitiator.Library, 320, "CONNECTION_FORCED"));
-        channel.IsOpen = true; // automatic recovery revived it before the first backoff elapsed
-
-        await Task.Delay(TimeSpan.FromMilliseconds(500), TestContext.Current.CancellationToken);
+        // automatic recovery revives the channel before the first backoff elapses
+        await channel.CloseAsync(
+            new ShutdownEventArgs(ShutdownInitiator.Library, 320, "CONNECTION_FORCED"),
+            recovered: true);
+        await worker.Resurrection.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
 
         Assert.Equal(1, channel.Created);
         Assert.False(channel.Disposed);
@@ -525,11 +530,14 @@ public sealed class CommandWorkerTests
         ConsumerChannelFake replacement = new ConsumerChannelFake();
         ConsumerChannelFake channel = new ConsumerChannelFake() { Next = replacement };
         CommandWorker<TestCommand, RecordingCommandHandler> worker = Worker(channel);
-        worker.ResurrectionBackoff = new TimeSpan[] { TimeSpan.FromMilliseconds(50) };
+        worker.ResurrectionBackoff = new TimeSpan[] { TimeSpan.FromMilliseconds(1) };
 
         await worker.StartAsync(TestContext.Current.CancellationToken);
-        await channel.CloseAsync(new ShutdownEventArgs(ShutdownInitiator.Library, 320, "CONNECTION_FORCED"));
-        channel.IsOpen = true; // automatic recovery revived it
+        // automatic recovery revives the channel, then the broker cancels the consumer: whether the resurrection of
+        // the first death has run or not, the cancel gets a pass of its own.
+        await channel.CloseAsync(
+            new ShutdownEventArgs(ShutdownInitiator.Library, 320, "CONNECTION_FORCED"),
+            recovered: true);
         await channel.CloseAsync(null);
         await WaitUntil(() => channel.Disposed);
 
@@ -579,6 +587,97 @@ public sealed class CommandWorkerTests
     }
 
     [Fact]
+    public async Task StopAsync_ADeliveryInFlight_WaitsForItThenAcksIt()
+    {
+        // a handler that ignores its token and finishes after the stop began: the stop waits for it, and the ack
+        // goes out on the still-open channel with no token to cancel it — the message is not redelivered.
+        TaskCompletionSource release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _handler.Release = release.Task;
+        ConsumerChannelFake channel = new ConsumerChannelFake();
+        CommandWorker<TestCommand, RecordingCommandHandler> worker = Worker(channel);
+
+        await worker.StartAsync(TestContext.Current.CancellationToken);
+        Task delivering = channel.DeliverAsync(Deliveries.Delivery(new TestCommand("pepe")));
+        await _handler.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        await worker.StoppingAsync(TestContext.Current.CancellationToken);
+        Task stopping = worker.StopAsync(TestContext.Current.CancellationToken);
+
+        Assert.False(stopping.IsCompleted);   // the delivery is still in flight
+        Assert.False(channel.Disposed);
+
+        release.SetResult();
+        await delivering.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await stopping.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        Assert.Equal(10ul, Assert.Single(channel.Acked));
+        Assert.False(Assert.Single(channel.SettleTokens).CanBeCanceled);
+        Assert.True(channel.Disposed);
+    }
+
+    [Fact]
+    public async Task StopAsync_ADeliveryAfterTheStopBegan_IsNeitherHandledNorSettled()
+    {
+        // the stop has begun: a delivery still pushed by the broker is left unacked for the broker to requeue.
+        ConsumerChannelFake channel = new ConsumerChannelFake();
+        CommandWorker<TestCommand, RecordingCommandHandler> worker = Worker(channel);
+
+        await worker.StartAsync(TestContext.Current.CancellationToken);
+        await worker.StoppingAsync(TestContext.Current.CancellationToken);
+        await channel.DeliverAsync(Deliveries.Delivery(new TestCommand("pepe")));
+        await worker.StopAsync(TestContext.Current.CancellationToken);
+
+        Assert.Null(_handler.Received);
+        Assert.Empty(channel.Acked);
+        Assert.Empty(channel.Nacked);
+    }
+
+    [Fact]
+    public async Task StopAsync_TheGracePeriodRunsOutWithADeliveryInFlight_AbandonsTheWorker()
+    {
+        // a handler that never ends cannot hold the host stop beyond its grace period.
+        TaskCompletionSource release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _handler.Release = release.Task;
+        ConsumerChannelFake channel = new ConsumerChannelFake();
+        RecordingLogger<CommandWorker<TestCommand, RecordingCommandHandler>> logger
+            = new RecordingLogger<CommandWorker<TestCommand, RecordingCommandHandler>>();
+        CommandWorker<TestCommand, RecordingCommandHandler> worker = Worker(channel, logger: logger);
+        using CancellationTokenSource grace = CancellationTokenSource.CreateLinkedTokenSource(
+            TestContext.Current.CancellationToken);
+
+        await worker.StartAsync(TestContext.Current.CancellationToken);
+        Task delivering = channel.DeliverAsync(Deliveries.Delivery(new TestCommand("pepe")));
+        await _handler.Entered.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        grace.CancelAfter(TimeSpan.FromMilliseconds(100));
+
+        await worker.StopAsync(grace.Token).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        Assert.Contains((LogLevel.Warning, "StopCanceled"), logger.Logged);
+
+        release.SetResult();
+        await delivering.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task StartAsync_AForeignDeliveryWhoseHandlerFails_RelaysItToTheFaultQueue()
+    {
+        // a delivery without the bus's headers, from a foreign publisher: its retry count cannot be read, so the
+        // error lane breaks, and the worker relays the delivery to the fault lane, which parks it raw and acks.
+        _handler.Failure = new InvalidOperationException("boom");
+        ConsumerChannelFake channel = new ConsumerChannelFake();
+        BasicDeliverEventArgs foreign = Deliveries.Args(
+            JsonSerializer.SerializeToUtf8Bytes(new TestCommand("pepe")),
+            new Dictionary<string, object?>());
+
+        await Deliver(channel, Worker(channel), foreign);
+
+        Assert.Equal("pepe", _handler.Received?.Name);
+        Assert.Equal($"{Deliveries.Queue}.fault", Assert.Single(_producer.Produced).RoutingKey);
+        Assert.Equal(10ul, Assert.Single(channel.Acked));
+        Assert.Empty(channel.Nacked);
+    }
+
+    [Fact]
     public async Task StopAsync_TheGracePeriodRunsOut_AbandonsTheChannelWithAWarning()
     {
         ConsumerChannelFake channel = new ConsumerChannelFake()
@@ -597,27 +696,6 @@ public sealed class CommandWorkerTests
 
         Assert.Contains((LogLevel.Warning, "StopCanceled"), logger.Logged);
         Assert.DoesNotContain(logger.Logged, log => log.Message == "WorkerStopped");
-    }
-
-    [Fact]
-    public async Task StopAsync_AChannelCloseAfterTheStop_DoesNotResurrect()
-    {
-        // the shutdown event racing a stop: the worker is already stopping — no warning, and no
-        // resurrection either.
-        ConsumerChannelFake channel = new ConsumerChannelFake();
-        RecordingLogger<CommandWorker<TestCommand, RecordingCommandHandler>> logger
-            = new RecordingLogger<CommandWorker<TestCommand, RecordingCommandHandler>>();
-        CommandWorker<TestCommand, RecordingCommandHandler> worker = Worker(channel, logger: logger);
-        worker.ResurrectionBackoff = new TimeSpan[] { TimeSpan.FromMilliseconds(1) };
-
-        await worker.StartAsync(TestContext.Current.CancellationToken);
-        await worker.StopAsync(TestContext.Current.CancellationToken);
-        await channel.CloseAsync(new ShutdownEventArgs(ShutdownInitiator.Peer, 320, "CONNECTION_FORCED"));
-
-        await Task.Delay(TimeSpan.FromMilliseconds(100), TestContext.Current.CancellationToken);
-
-        Assert.Equal(1, channel.Created);
-        Assert.DoesNotContain(logger.Logged, log => log.Message == "ChannelRestored");
     }
 
     [Fact]

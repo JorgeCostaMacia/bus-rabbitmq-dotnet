@@ -26,6 +26,11 @@ namespace JorgeCostaMacia.Bus.RabbitMQ.Retry.Quartz.Infrastructure;
 /// subscribers of one event apart: they all receive the same message id, and each one's retry
 /// targets only its own queue.
 /// </para>
+/// <para>
+/// A fire missed while the scheduler was down runs at once, with the repetitions it still had: the
+/// trigger states its misfire instruction, so the scheduler's default misfire handling does not
+/// decide it. And the trigger has no Quartz retry policy: its repetitions are the retries.
+/// </para>
 /// </remarks>
 internal sealed class RetryScheduler : IRetryScheduler
 {
@@ -75,7 +80,11 @@ internal sealed class RetryScheduler : IRetryScheduler
             .WithIdentity(identity, exchange)
             .WithDescription(queue)
             .StartAt(new DateTimeOffset(DateTime.SpecifyKind(scheduledAt, DateTimeKind.Utc)))
-            .WithSimpleSchedule(schedule => schedule.WithInterval(_interval).WithRepeatCount(Attempts))
+            .WithSimpleSchedule(schedule => schedule
+                .WithInterval(_interval)
+                .WithRepeatCount(Attempts)
+                .WithMisfireInstruction(SimpleTriggerMisfireInstruction.NowWithExistingCount))
+            .WithRetryPolicy(RetryPolicy.None)
             .Build();
 
         // last write wins: an at-least-once duplicate of the same failure re-parks the same key —

@@ -96,9 +96,11 @@ internal sealed class EventErrorHandler<TEvent, TEventSubscriber> : EventErrorHa
         {
             Result = ErrorResult.Unhandled;
         }
-        // a broker the producer cannot reach (BrokerUnreachableException is an IOException) is transient too:
-        // the delivery redelivers instead of going to the fault lane.
-        catch (Exception produce) when (produce is RabbitMQClientException or IOException)
+        // a broker the producer cannot reach (BrokerUnreachableException is an IOException), a confirmation that
+        // timed out, or a producer disposed by a host that is stopping are transient too: the delivery redelivers
+        // instead of going to the fault lane.
+        catch (Exception produce)
+            when (produce is RabbitMQClientException or IOException or TimeoutException or ObjectDisposedException)
         {
             using (BusLogger.DescriptionContext(BusLoggerDescriptions.DeliveryNotAcked))
             {
@@ -201,18 +203,19 @@ internal sealed class EventErrorHandler<TEvent, TEventSubscriber> : EventErrorHa
     }
 
     /// <summary>Parks the subscriber failure to the error queue: an <see cref="EventError{TEvent}"/> built from the
-    /// context, published via the default exchange to <c>{queue}.error</c>.</summary>
+    /// context, its <c>message</c> the JSON that arrived, published via the default exchange to
+    /// <c>{queue}.error</c>.</summary>
     private Task ParkError(
         EventErrorContext<TEvent> context,
         CancellationToken cancellationToken
     )
         => _producer.Park(
             _queue + ErrorQueueSuffix,
-            JsonSerializer.SerializeToUtf8Bytes(
+            BusSerializer.SerializeErrorRecord(
                 EventError<TEvent>.Create(
                     context,
                     _queue),
-                BusSerializer.Options),
+                context.Body),
             ErrorHeaders(context),
             cancellationToken);
 

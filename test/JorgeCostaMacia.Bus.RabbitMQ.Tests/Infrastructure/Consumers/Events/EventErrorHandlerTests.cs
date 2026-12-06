@@ -198,6 +198,49 @@ public sealed class EventErrorHandlerTests
         Assert.False(Assert.Single(_scheduler.Mandatory));
     }
 
+    [Theory]
+    [InlineData("timeout")]
+    [InlineData("disposed")]
+    public async Task Handle_TheProducerTimesOutOrIsDisposed_LeavesUnhandled(string failure)
+    {
+        // a confirmation that timed out, or a producer the stopping host disposed: transient, so the delivery
+        // redelivers instead of going to the fault lane.
+        _producer.Failure = failure == "timeout" ? new TimeoutException() : new ObjectDisposedException("producer");
+        ErrorHandler sut = EventError(ImmutableList.Create(TimeSpan.Zero));
+
+        await sut.Handle(
+            new EventErrorContext<TestEvent>(
+                new TestEvent("pepe"),
+                Deliveries.Transport(),
+                new InvalidOperationException()),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(ErrorResult.Unhandled, sut.Result);
+    }
+
+    [Fact]
+    public async Task Handle_NoLadderWithTheArrivedBytes_ParksTheArrivedJsonAsTheMessage()
+    {
+        // the arrived bytes carry a field this consumer does not know: the parked record keeps it, so a replay
+        // from the error queue loses nothing.
+        byte[] arrived = """{"name":"pepe","addedByANewerProducer":42}"""u8.ToArray();
+        ErrorHandler sut = EventError();
+
+        await sut.Handle(
+            new EventErrorContext<TestEvent>(
+                new TestEvent("pepe"),
+                Deliveries.Transport(),
+                new InvalidOperationException("boom"))
+            { Body = arrived },
+            TestContext.Current.CancellationToken);
+
+        JsonElement parked = JsonSerializer.Deserialize<JsonElement>(Assert.Single(_producer.Produced).Body);
+        Assert.Equal(42, parked.GetProperty("message").GetProperty("addedByANewerProducer").GetInt32());
+        Assert.Equal("pepe", parked.GetProperty("message").GetProperty("name").GetString());
+        Assert.Equal("boom", parked.GetProperty("error").GetProperty("message").GetString());
+        Assert.Equal(Deliveries.Queue, parked.GetProperty("queue").GetString());
+    }
+
     [Fact]
     public async Task Handle_TheBrokerIsUnreachable_LeavesUnhandled()
     {

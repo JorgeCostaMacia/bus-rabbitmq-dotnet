@@ -80,6 +80,27 @@ public sealed class RabbitLoggerTests
     // the category is public API in practice: it is what an operator puts in appsettings to silence the
     // client's noise without touching the bus's own logs.
     [Fact]
+    public void LogBlocked_TheBrokerBlocksTheConnection_Warns()
+    {
+        // a resource alarm holds every publish: an operator has to free memory or disk.
+        RecordingLogger<RabbitLoggerTests> logger = new RecordingLogger<RabbitLoggerTests>();
+
+        RabbitLogger.LogBlocked(logger, "low on memory");
+
+        Assert.Equal((LogLevel.Warning, "ConnectionBlocked"), Assert.Single(logger.Logged));
+    }
+
+    [Fact]
+    public void LogUnblocked_TheBrokerUnblocksTheConnection_LogsAtInformation()
+    {
+        RecordingLogger<RabbitLoggerTests> logger = new RecordingLogger<RabbitLoggerTests>();
+
+        RabbitLogger.LogUnblocked(logger);
+
+        Assert.Equal((LogLevel.Information, "ConnectionUnblocked"), Assert.Single(logger.Logged));
+    }
+
+    [Fact]
     public void Category_ForClientLogs_IsTheDedicatedClientCategory()
         => Assert.Equal("JorgeCostaMacia.Bus.RabbitMQ.Client", RabbitLogger.Category);
 }

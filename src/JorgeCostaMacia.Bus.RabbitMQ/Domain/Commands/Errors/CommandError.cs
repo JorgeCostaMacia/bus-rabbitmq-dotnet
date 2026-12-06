@@ -5,8 +5,9 @@ namespace JorgeCostaMacia.Bus.RabbitMQ.Domain.Commands.Errors;
 
 /// <summary>
 /// The body parked to a command's error queue when its handler fails terminally — MassTransit-style:
-/// the original command embedded <b>fully typed</b> (the handler already ran, so it deserialized once —
-/// the error handler reuses that instance) together with every error detail and the transport details
+/// the original command embedded (the handler already ran, so it deserialized once — the error handler
+/// reuses that instance; the parked JSON holds the command as it arrived, so a field this consumer does not
+/// know stays in it) together with every error detail and the transport details
 /// (exchange, routing key, delivery tag, redelivered, headers), so browsing the error queue shows the
 /// whole failure in one place. The original envelope still travels cloned in the parked record's
 /// headers (with the failure stamped on top), so reinjection tooling keeps working header-side.
@@ -46,7 +47,7 @@ public sealed record CommandError<TCommand> : IErrorMessage
     /// GUIDs.</summary>
     public ImmutableList<KeyValuePair<string, string>> Headers { get; init; }
 
-    /// <summary>The original command, fully typed.</summary>
+    /// <summary>The original command — parked as the JSON that arrived.</summary>
     public TCommand Message { get; init; }
 
     /// <summary>Creates the parked body over the failure's details and the failed command.</summary>

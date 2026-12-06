@@ -17,7 +17,11 @@ internal interface IConnection : IAsyncDisposable
     /// <summary>
     /// Whether the wrapped connection is open — a connection never opened yet counts as open (it is
     /// opened lazily on first use), while a dropped one reports <see langword="false"/> until
-    /// automatic recovery re-establishes it.
+    /// automatic recovery re-establishes it, and so does a failed open until an open succeeds.
     /// </summary>
     bool IsOpen { get; }
+
+    /// <summary>The broker's reason while it blocks the connection (a resource alarm), otherwise
+    /// <see langword="null"/>.</summary>
+    string? BlockedReason { get; }
 }
