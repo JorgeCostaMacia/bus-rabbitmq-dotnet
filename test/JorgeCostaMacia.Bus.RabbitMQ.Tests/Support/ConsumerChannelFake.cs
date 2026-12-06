@@ -39,6 +39,9 @@ internal sealed class ConsumerChannelFake : IConsumerChannel, IConsumerChannelFa
     /// <summary>The delivery tags acked by the worker, in order.</summary>
     public List<ulong> Acked { get; } = new List<ulong>();
 
+    /// <summary>The token of each ack and nack, in order.</summary>
+    public List<CancellationToken> SettleTokens { get; } = new List<CancellationToken>();
+
     /// <summary>The (delivery tag, requeue) nacks by the worker, in order.</summary>
     public List<(ulong DeliveryTag, bool Requeue)> Nacked { get; } = new List<(ulong DeliveryTag, bool Requeue)>();
 
@@ -104,6 +107,8 @@ internal sealed class ConsumerChannelFake : IConsumerChannel, IConsumerChannelFa
         CancellationToken cancellationToken = default
     )
     {
+        SettleTokens.Add(cancellationToken);
+
         if (AckFailure is not null)
         {
             throw AckFailure;
@@ -121,6 +126,7 @@ internal sealed class ConsumerChannelFake : IConsumerChannel, IConsumerChannelFa
         CancellationToken cancellationToken = default
     )
     {
+        SettleTokens.Add(cancellationToken);
         Nacked.Add((deliveryTag, requeue));
 
         return Task.CompletedTask;
@@ -149,9 +155,14 @@ internal sealed class ConsumerChannelFake : IConsumerChannel, IConsumerChannelFa
     /// </summary>
     /// <param name="reason">The shutdown reason, or <see langword="null"/> for a consumer cancellation without
     /// one.</param>
-    public Task CloseAsync(ShutdownEventArgs? reason = null)
+    /// <param name="recovered">Whether the client's automatic recovery has already reopened the channel when the
+    /// worker looks at it: the channel stays open.</param>
+    public Task CloseAsync(
+        ShutdownEventArgs? reason = null,
+        bool recovered = false
+    )
     {
-        if (reason is not null)
+        if (reason is not null && !recovered)
         {
             IsOpen = false;
         }

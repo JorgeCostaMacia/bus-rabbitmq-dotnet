@@ -9,15 +9,19 @@ namespace JorgeCostaMacia.Bus.RabbitMQ.Retry.Quartz.Infrastructure;
 /// the application's (singleton) <c>ISchedulerFactory</c>, so a delivery's scoped error handler safely
 /// resolves the one shared instance to park its delayed retries. The retry job itself is not
 /// registered: Quartz's dependency-injection job factory resolves it (and its bus producer) per fire.
+/// A hosted check fails the host start when Quartz is not registered (see <see cref="RetrySchedulerCheck"/>).
 /// </summary>
 internal static class RetryInfrastructureContext
 {
-    /// <summary>Registers the Quartz-backed <see cref="IRetryScheduler"/> as a singleton.</summary>
+    /// <summary>
+    /// Registers the Quartz-backed <see cref="IRetryScheduler"/> as a singleton, and its startup check.
+    /// </summary>
     /// <param name="services">The service collection.</param>
     /// <returns>The same service collection, to allow method chaining.</returns>
     internal static IServiceCollection AddRetryInfrastructureContext(this IServiceCollection services)
     {
         services.AddSingleton<IRetryScheduler, RetryScheduler>();
+        services.AddHostedService<RetrySchedulerCheck>();
 
         return services;
     }

@@ -13,7 +13,7 @@ A MassTransit-free bus: the contracts live in [bus-dotnet](https://github.com/Jo
 
 ## Requirements
 
-A project on **.NET 10** or **.NET 11**.
+A project on **.NET 10** or **.NET 11**. To build this repository, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Packages
 
@@ -25,7 +25,7 @@ A project on **.NET 10** or **.NET 11**.
 
 ## Upgrading
 
-What each version asks of you, when it asks anything, and what it changes are in [CHANGELOG.md](CHANGELOG.md). Every run on `main` that makes no release also publishes a prerelease, `X.Y.Z-dev.<run>`, to try a change before its release; depend only on the stable versions.
+What each version asks of you, when it asks anything, and what it changes are in [CHANGELOG.md](CHANGELOG.md). Every run on `main` that makes no release also publishes a prerelease, `X.Y.Z-dev.<run>`, to try a change before its release; depend only on the stable versions. The runs go one at a time: after quick merges, only the last one publishes, and its prerelease has the changes of the ones before.
 
 ## Contact
 

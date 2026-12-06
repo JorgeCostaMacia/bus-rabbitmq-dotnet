@@ -191,7 +191,7 @@ internal sealed class ChannelFake : IChannel
     public event AsyncEventHandler<BasicNackEventArgs> BasicNacksAsync { add { } remove { } }
     public event AsyncEventHandler<BasicReturnEventArgs> BasicReturnAsync { add { } remove { } }
     public event AsyncEventHandler<CallbackExceptionEventArgs> CallbackExceptionAsync { add { } remove { } }
-    public event AsyncEventHandler<ShutdownEventArgs> ChannelShutdownAsync { add { } remove { } }
+    public event AsyncEventHandler<ShutdownEventArgs>? ChannelShutdownAsync;
     public event AsyncEventHandler<FlowControlEventArgs> FlowControlAsync { add { } remove { } }
 
     public ValueTask BasicAckAsync(
@@ -224,7 +224,32 @@ internal sealed class ChannelFake : IChannel
         IDictionary<string, object?>? arguments,
         IAsyncBasicConsumer consumer,
         CancellationToken cancellationToken = default
-    ) => throw new NotSupportedException();
+    )
+    {
+        Consumer = consumer;
+
+        return Task.FromResult("consumer-tag");
+    }
+
+    /// <summary>The consumer registered on the channel, or <see langword="null"/>.</summary>
+    public IAsyncBasicConsumer? Consumer { get; private set; }
+
+    /// <summary>Shuts the channel down as the client would: the consumer first, then the channel's own event.</summary>
+    /// <param name="reason">The shutdown reason.</param>
+    public async Task ShutdownAsync(ShutdownEventArgs reason)
+    {
+        IsOpen = false;
+
+        if (Consumer is not null)
+        {
+            await Consumer.HandleChannelShutdownAsync(this, reason);
+        }
+
+        if (ChannelShutdownAsync is not null)
+        {
+            await ChannelShutdownAsync(this, reason);
+        }
+    }
     public Task<BasicGetResult?> BasicGetAsync(
         string queue,
         bool autoAck,

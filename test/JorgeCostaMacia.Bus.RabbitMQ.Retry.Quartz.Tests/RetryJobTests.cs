@@ -28,6 +28,70 @@ public sealed class RetryJobTests
         };
 
     [Fact]
+    public void RetryJob_OneExecutionAtATime()
+        // a produce that hangs past the five-minute repetition must not let the next fire produce again.
+        => Assert.True(JobBuilder.Create<RetryJob>().Build().ConcurrentExecutionDisallowed);
+
+    [Fact]
+    public void RetryJob_DeclaresNoQuartzRetry()
+    {
+        // the trigger's repetitions are the retries: a scheduler-wide default policy must not add produces. The
+        // attribute, unlike the trigger's own policy, also covers the jobs parked by an earlier version.
+        RetryPolicyAttribute attribute = Assert.Single(
+            typeof(RetryJob).GetCustomAttributes(typeof(RetryPolicyAttribute), inherit: false)
+                .Cast<RetryPolicyAttribute>());
+        Assert.Equal(0, attribute.Policy.MaxAttempts);
+    }
+
+    [Fact]
+    public async Task Execute_TheProduce_GivesUpAfterThirtySeconds()
+    {
+        // a blocked connection holds a publish until the broker unblocks: the fire fails instead, and the trigger
+        // repeats it, so a scheduler thread is never held for good.
+        (IScheduler scheduler, IJobDetail job, ITrigger trigger) = await Seed();
+
+        await new RetryJob(_producer).Execute(
+            new JobExecutionContextFake(Data(), job, trigger, scheduler),
+            CancellationToken.None);
+
+        Assert.Equal(TimeSpan.FromSeconds(30), RetryJob.ProduceTimeout);
+        Assert.True(Assert.Single(_producer.Tokens).CanBeCanceled);
+    }
+
+    [Fact]
+    public async Task Execute_CanceledAfterTheProduce_StillDeletesTheJob()
+    {
+        // the message is out: a shutdown between the produce and the delete must not leave the trigger to
+        // produce it again.
+        (IScheduler scheduler, IJobDetail job, ITrigger trigger) = await Seed();
+        using CancellationTokenSource stopping = new CancellationTokenSource();
+        _producer.OnProduce = stopping.Cancel;
+
+        await new RetryJob(_producer).Execute(
+            new JobExecutionContextFake(Data(), job, trigger, scheduler),
+            stopping.Token);
+
+        Assert.Single(_producer.Produced);
+        Assert.Null(await scheduler.GetJobDetail(job.Key, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task Execute_TheDeleteFails_UnschedulesTheTriggers()
+    {
+        // the store refused the delete: the job says so to Quartz, which stops the repetitions of a message
+        // already produced.
+        (IScheduler scheduler, IJobDetail job, ITrigger trigger) = await Seed();
+        await scheduler.Shutdown(false, TestContext.Current.CancellationToken);
+
+        JobExecutionException exception = await Assert.ThrowsAsync<JobExecutionException>(
+            () => Execute(Data(), job, trigger, scheduler));
+
+        Assert.True(exception.UnscheduleAllTriggers);
+        Assert.NotNull(exception.InnerException);
+        Assert.Single(_producer.Produced);
+    }
+
+    [Fact]
     public async Task Execute_WithAnExchangeAndABody_ProducesTheBodyWithAnEmptyRoutingKey()
     {
         await Execute(Data(exchange: "orders", body: "hello"u8.ToArray()));

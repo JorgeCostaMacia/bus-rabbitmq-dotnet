@@ -2,6 +2,7 @@ using System.Text;
 using JorgeCostaMacia.Bus.RabbitMQ.Domain;
 using JorgeCostaMacia.Bus.RabbitMQ.Tests.Support;
 using Microsoft.Extensions.Logging;
+using RabbitMQ.Client;
 using RabbitProducer = JorgeCostaMacia.Bus.RabbitMQ.Infrastructure.Producers.Producer;
 
 namespace JorgeCostaMacia.Bus.RabbitMQ.Tests.Infrastructure.Producers;
@@ -17,7 +18,10 @@ public sealed class ProducerTests
         _connection = new ConnectionFake(_channel);
     }
 
-    private RabbitProducer Sut() => new RabbitProducer(_connection, _logger);
+    private RabbitProducer Sut() => Sut(new Dictionary<string, string>());
+
+    private RabbitProducer Sut(IReadOnlyDictionary<string, string> exchanges)
+        => new RabbitProducer(_connection, _logger, exchanges);
 
     private static Dictionary<string, string> Headers() => new Dictionary<string, string>();
 
@@ -122,6 +126,78 @@ public sealed class ProducerTests
 
         Assert.Equal(2, _connection.Created);
         Assert.True(_channel.Disposed); // the dead channel was closed, not leaked
+        Assert.Single(_channel.Published);
+        Assert.Single(_connection.Channels[1].Published); // the second produce rode the new channel
+    }
+
+    [Fact]
+    public async Task Produce_ToAMappedExchange_DeclaresItOnTheNewChannel()
+    {
+        // the exchange may have been deleted at runtime: the channel's first publish re-declares it,
+        // with the consumers' options, as Park re-declares its queue.
+        RabbitProducer sut = Sut(new Dictionary<string, string>() { ["orders"] = ExchangeType.Fanout });
+
+        await sut.Produce(
+            "orders",
+            string.Empty,
+            false,
+            "{}"u8.ToArray(),
+            Headers(),
+            TestContext.Current.CancellationToken);
+        await sut.Produce(
+            "orders",
+            string.Empty,
+            false,
+            "{}"u8.ToArray(),
+            Headers(),
+            TestContext.Current.CancellationToken);
+
+        (string exchange, string type, bool durable, bool autoDelete) = Assert.Single(_channel.ExchangesDeclared);
+        Assert.Equal("orders", exchange);
+        Assert.Equal(ExchangeType.Fanout, type);
+        Assert.True(durable);
+        Assert.False(autoDelete);
+    }
+
+    [Fact]
+    public async Task Produce_ChannelDiedOnAMappedExchange_RedeclaresItOnTheNewChannel()
+    {
+        // a publish to a deleted exchange closes the channel: the replacement declares it again, so the
+        // next publish lands instead of failing for the application's lifetime.
+        RabbitProducer sut = Sut(new Dictionary<string, string>() { ["orders"] = ExchangeType.Direct });
+
+        await sut.Produce(
+            "orders",
+            string.Empty,
+            false,
+            "{}"u8.ToArray(),
+            Headers(),
+            TestContext.Current.CancellationToken);
+        _channel.IsOpen = false;
+        await sut.Produce(
+            "orders",
+            string.Empty,
+            false,
+            "{}"u8.ToArray(),
+            Headers(),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal("orders", Assert.Single(_connection.Channels[1].ExchangesDeclared).Exchange);
+    }
+
+    [Fact]
+    public async Task Produce_ToAnUnmappedExchange_DeclaresNothing()
+    {
+        // a retry produced to another service's exchange: this service does not know its kind.
+        await Sut().Produce(
+            "orders",
+            string.Empty,
+            false,
+            "{}"u8.ToArray(),
+            Headers(),
+            TestContext.Current.CancellationToken);
+
+        Assert.Empty(_channel.ExchangesDeclared);
     }
 
     [Fact]
@@ -161,19 +237,21 @@ public sealed class ProducerTests
         Assert.True(publish.Mandatory);
     }
 
-    [Fact]
-    public async Task Produce_ToAnExchange_PublishesWithoutMandatory()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Produce_ToAnExchange_PublishesWithTheCallersMandatory(bool mandatory)
     {
-        // an unroutable normal publish is legitimate (a fanout with no subscribers) — only parks trip.
+        // a command must reach a queue (mandatory); an event to a fanout with no subscribers is legitimate.
         await Sut().Produce(
             "orders",
             string.Empty,
-            false,
+            mandatory,
             "{}"u8.ToArray(),
             Headers(),
             TestContext.Current.CancellationToken);
 
-        Assert.False(Assert.Single(_channel.Published).Mandatory);
+        Assert.Equal(mandatory, Assert.Single(_channel.Published).Mandatory);
     }
 
     [Fact]

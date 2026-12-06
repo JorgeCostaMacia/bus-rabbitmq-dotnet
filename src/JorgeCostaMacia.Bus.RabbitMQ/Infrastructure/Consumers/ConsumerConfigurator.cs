@@ -22,6 +22,11 @@ namespace JorgeCostaMacia.Bus.RabbitMQ.Infrastructure.Consumers;
 /// map the
 /// <see cref="Producers.ProducerConfigurator"/> owns to resolve each handler's exchange by type. The
 /// shared connection is bound once elsewhere.
+/// <para>
+/// A registration that would collide throws at once: a queue has one consumer, a command has one
+/// handler, and a handler is registered once for its message. An event may have many subscribers,
+/// each on its own queue.
+/// </para>
 /// </summary>
 public sealed class ConsumerConfigurator
 {
@@ -29,6 +34,9 @@ public sealed class ConsumerConfigurator
 
     private readonly IServiceCollection _services;
     private readonly IReadOnlyDictionary<Type, string> _messages;
+    private readonly HashSet<string> _queues = new HashSet<string>(StringComparer.Ordinal);
+    private readonly HashSet<Type> _commands = new HashSet<Type>();
+    private readonly HashSet<(Type Message, Type Handler)> _handlers = new HashSet<(Type Message, Type Handler)>();
 
     /// <summary>Takes the service collection and the routing map to resolve exchanges.</summary>
     /// <param name="services">The service collection.</param>
@@ -53,6 +61,9 @@ public sealed class ConsumerConfigurator
     /// none.</param>
     /// <param name="prefetchCount">The maximum unacked messages delivered before waiting for acks.</param>
     /// <returns>The same configurator, to allow method chaining.</returns>
+    /// <exception cref="InvalidOperationException">The command is not mapped to an exchange, the handler is
+    /// already registered for it, the command already has a handler, or another handler consumes the
+    /// queue.</exception>
     public ConsumerConfigurator AddCommandHandler<TCommand, TCommandHandler>(
         string queue,
         ImmutableList<TimeSpan>? retryIntervals = null,
@@ -65,6 +76,17 @@ public sealed class ConsumerConfigurator
         string exchange = Exchange<TCommand>();
         ImmutableList<TimeSpan> intervals = retryIntervals ?? ConsumerWorkerDefaults.RetryIntervals;
         ImmutableList<Type> excludes = retryExcludeExceptionTypes ?? ConsumerWorkerDefaults.RetryExcludeExceptionTypes;
+
+        Unique<TCommand, TCommandHandler>(queue);
+
+        if (_commands.Contains(typeof(TCommand)))
+        {
+            throw new InvalidOperationException(
+                $"'{typeof(TCommand).FullName}' already has a handler; a command has one handler.");
+        }
+
+        Register<TCommand, TCommandHandler>(queue);
+        _commands.Add(typeof(TCommand));
 
         _services.AddScoped<TCommandHandler>();
 
@@ -106,6 +128,8 @@ public sealed class ConsumerConfigurator
     /// none.</param>
     /// <param name="prefetchCount">The maximum unacked messages delivered before waiting for acks.</param>
     /// <returns>The same configurator, to allow method chaining.</returns>
+    /// <exception cref="InvalidOperationException">The event is not mapped to an exchange, the subscriber is
+    /// already registered for it, or another handler consumes the queue.</exception>
     public ConsumerConfigurator AddEventSubscriber<TEvent, TEventSubscriber>(
         string queue,
         ImmutableList<TimeSpan>? retryIntervals = null,
@@ -118,6 +142,9 @@ public sealed class ConsumerConfigurator
         string exchange = Exchange<TEvent>();
         ImmutableList<TimeSpan> intervals = retryIntervals ?? ConsumerWorkerDefaults.RetryIntervals;
         ImmutableList<Type> excludes = retryExcludeExceptionTypes ?? ConsumerWorkerDefaults.RetryExcludeExceptionTypes;
+
+        Unique<TEvent, TEventSubscriber>(queue);
+        Register<TEvent, TEventSubscriber>(queue);
 
         _services.AddScoped<TEventSubscriber>();
 
@@ -146,6 +173,30 @@ public sealed class ConsumerConfigurator
             prefetchCount));
 
         return this;
+    }
+
+    /// <summary>Throws when the handler is already registered for the message, or another handler consumes the
+    /// queue: the second registration would share the first one's error and fault handlers, or take half of its
+    /// deliveries.</summary>
+    private void Unique<TMessage, THandler>(string queue)
+    {
+        if (_handlers.Contains((typeof(TMessage), typeof(THandler))))
+        {
+            throw new InvalidOperationException(
+                $"'{typeof(THandler).FullName}' is already registered for '{typeof(TMessage).FullName}'.");
+        }
+
+        if (_queues.Contains(queue))
+        {
+            throw new InvalidOperationException($"Queue '{queue}' is already consumed by another handler.");
+        }
+    }
+
+    /// <summary>Records a registration that passed <see cref="Unique{TMessage, THandler}"/>.</summary>
+    private void Register<TMessage, THandler>(string queue)
+    {
+        _handlers.Add((typeof(TMessage), typeof(THandler)));
+        _queues.Add(queue);
     }
 
     /// <summary>Resolves the exchange a message type was mapped to on the producer side.</summary>

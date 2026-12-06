@@ -102,7 +102,8 @@ public sealed class ScheduledRetryTests : IClassFixture<RetryQuartzFixture>
 
             // The redelivery took the scheduled delay — not an instant broker requeue — which is what
             // proves it travelled through the timed Quartz trigger and its Postgres store rather than a
-            // nack-and-requeue: a failed schedule would have redelivered in milliseconds.
+            // nack-and-requeue: a failed schedule nacks the delivery, and the broker redelivers it at once, with the
+            // same retry count.
             Assert.True(
                 probe.BetweenFirstAndSecond >= TimeSpan.FromSeconds(2.5),
                 $"The retry arrived after {probe.BetweenFirstAndSecond.TotalSeconds:0.00}s; the scheduled delay was {_retryInterval.TotalSeconds:0}s.");

@@ -37,7 +37,31 @@ public sealed class BusHealthCheckTests
         HealthCheckResult result = await check.CheckHealthAsync(Context(check), TestContext.Current.CancellationToken);
 
         Assert.Equal(HealthStatus.Unhealthy, result.Status);
-        Assert.Equal("The RabbitMQ connection is down; automatic recovery keeps retrying.", result.Description);
+        Assert.Equal("The RabbitMQ connection is down.", result.Description);
+    }
+
+    [Fact]
+    public async Task CheckHealthAsync_ConnectionBlocked_ReportsDegradedWithTheReason()
+    {
+        _connection.BlockedReason = "low on memory";
+        BusHealthCheck check = new BusHealthCheck(_connection);
+
+        HealthCheckResult result = await check.CheckHealthAsync(Context(check), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HealthStatus.Degraded, result.Status);
+        Assert.Equal("low on memory", result.Data["reason"]);
+    }
+
+    [Fact]
+    public async Task CheckHealthAsync_ConnectionDownAndBlocked_ReportsTheFailureStatus()
+    {
+        _connection.IsOpen = false;
+        _connection.BlockedReason = "low on memory";
+        BusHealthCheck check = new BusHealthCheck(_connection);
+
+        HealthCheckResult result = await check.CheckHealthAsync(Context(check), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HealthStatus.Unhealthy, result.Status);
     }
 
     [Fact]

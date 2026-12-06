@@ -11,14 +11,21 @@ namespace JorgeCostaMacia.Bus.RabbitMQ.Infrastructure;
 /// channel is opened with <b>publisher confirmations</b> on: a publish completes only when the broker
 /// has accepted the message, which is what lets the consumers ack an original only after its parked
 /// copy truly exists.
+/// <para>
+/// The wrapper also keeps what the health check reads: whether the last open failed, and whether the
+/// broker blocks the connection (a resource alarm), with the broker's reason.
+/// </para>
 /// </summary>
 internal sealed class Connection : Domain.IConnection
 {
-    private readonly ConnectionFactory _factory;
+    private readonly IConnectionFactory _factory;
+    private readonly bool _automaticRecovery;
     private readonly ILogger _logger;
     private readonly SemaphoreSlim _gate = new SemaphoreSlim(1, 1);
 
-    private IConnection? _connection;
+    private volatile IConnection? _connection;
+    private volatile bool _openFailed;
+    private volatile string? _blockedReason;
     private bool _disposed;
 
     /// <summary>Creates the connection wrapper over the configured factory.</summary>
@@ -27,9 +34,22 @@ internal sealed class Connection : Domain.IConnection
     public Connection(
         ConnectionFactory factory,
         ILogger logger
+    ) : this(factory, factory.AutomaticRecoveryEnabled, logger)
+    {
+    }
+
+    /// <summary>Creates the connection wrapper over any connection factory — the tests' seam.</summary>
+    /// <param name="factory">The connection factory.</param>
+    /// <param name="automaticRecovery">Whether the factory's connections recover on their own.</param>
+    /// <param name="logger">The client logger.</param>
+    internal Connection(
+        IConnectionFactory factory,
+        bool automaticRecovery,
+        ILogger logger
     )
     {
         _factory = factory;
+        _automaticRecovery = automaticRecovery;
         _logger = logger;
     }
 
@@ -49,10 +69,15 @@ internal sealed class Connection : Domain.IConnection
 
     /// <summary>
     /// Whether the wrapped connection is open: a connection never opened yet counts as open (it is
-    /// opened lazily on first use, so nothing has needed it), an open one is open, and a dropped one
-    /// reports <see langword="false"/> while automatic recovery re-establishes it.
+    /// opened lazily on first use, so nothing has needed it), an open one is open, a dropped one
+    /// reports <see langword="false"/> while automatic recovery re-establishes it, and so does a failed
+    /// open until an open succeeds.
     /// </summary>
-    public bool IsOpen => _connection is not { IsOpen: false };
+    public bool IsOpen => _connection is { } connection ? connection.IsOpen : !_openFailed;
+
+    /// <summary>The broker's reason while it blocks the connection (a resource alarm), otherwise
+    /// <see langword="null"/>.</summary>
+    public string? BlockedReason => _blockedReason;
 
     /// <summary>Returns the open connection, opening (or re-opening) it under the gate when needed.</summary>
     private async Task<IConnection> OpenAsync(CancellationToken cancellationToken)
@@ -84,13 +109,32 @@ internal sealed class Connection : Domain.IConnection
             if (_connection is not null)
             {
                 await _connection.DisposeAsync();
+
+                _connection = null;
             }
 
-            _connection = await _factory.CreateConnectionAsync(cancellationToken);
+            IConnection connection;
 
-            Wire(_connection);
+            try
+            {
+                connection = await _factory.CreateConnectionAsync(cancellationToken);
+            }
+            catch (Exception exception)
+                when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                _openFailed = true;
 
-            return _connection;
+                throw;
+            }
+
+            _openFailed = false;
+            _blockedReason = null;
+
+            Wire(connection);
+
+            _connection = connection;
+
+            return connection;
         }
         finally
         {
@@ -106,17 +150,19 @@ internal sealed class Connection : Domain.IConnection
     /// </summary>
     /// <param name="connection">The dropped connection.</param>
     private bool Recovering(IConnection connection)
-        => _factory.AutomaticRecoveryEnabled
+        => _automaticRecovery
             && connection.CloseReason is { } reason
             && ((reason.Initiator is ShutdownInitiator.Peer && reason.ReplyCode != Constants.AccessRefused)
                 || reason.Initiator is ShutdownInitiator.Library);
 
-    /// <summary>Routes the connection's client callbacks (shutdown, automatic recovery, callback exceptions) to the
-    /// client logger.</summary>
+    /// <summary>Routes the connection's client callbacks (shutdown, automatic recovery, blocks, callback exceptions) to
+    /// the client logger, and keeps the block's reason for the health check.</summary>
     private void Wire(IConnection connection)
     {
         connection.ConnectionShutdownAsync += (_, args) =>
         {
+            _blockedReason = null;
+
             RabbitLogger.LogShutdown(
                 _logger,
                 args.ReplyCode,
@@ -136,6 +182,24 @@ internal sealed class Connection : Domain.IConnection
         connection.ConnectionRecoveryErrorAsync += (_, args) =>
         {
             RabbitLogger.LogRecoveryError(_logger, args.Exception);
+
+            return Task.CompletedTask;
+        };
+
+        connection.ConnectionBlockedAsync += (_, args) =>
+        {
+            _blockedReason = args.Reason;
+
+            RabbitLogger.LogBlocked(_logger, args.Reason);
+
+            return Task.CompletedTask;
+        };
+
+        connection.ConnectionUnblockedAsync += (_, _) =>
+        {
+            _blockedReason = null;
+
+            RabbitLogger.LogUnblocked(_logger);
 
             return Task.CompletedTask;
         };

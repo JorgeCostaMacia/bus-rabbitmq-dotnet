@@ -20,11 +20,22 @@ namespace JorgeCostaMacia.Bus.RabbitMQ.Retry.Quartz.Infrastructure;
 /// <para>
 /// One execution at a time per job: a produce that hangs past the five-minute repetition (a blocked
 /// connection, a confirmation that never comes) must not let the next fire produce the same message again.
+/// And a produce gives up after <see cref="ProduceTimeout"/>: a blocked connection fails the fire, and the
+/// trigger repeats it, instead of holding a scheduler thread.
+/// </para>
+/// <para>
+/// No Quartz retry policy: the trigger's own repetitions are the retries, so a scheduler-wide
+/// <c>UseDefaultRetryPolicy</c> must not add extra produces between them. The attribute also covers
+/// the jobs parked by an earlier version.
 /// </para>
 /// </remarks>
 [DisallowConcurrentExecution]
+[RetryPolicy(0)]
 internal sealed class RetryJob : IJob
 {
+    /// <summary>How long one produce may take before the fire fails.</summary>
+    internal static readonly TimeSpan ProduceTimeout = TimeSpan.FromSeconds(30);
+
     public const string ExchangeKey = "exchange";
     public const string BodyKey = "body";
 
@@ -54,17 +65,33 @@ internal sealed class RetryJob : IJob
 
         // a failed produce just throws: Quartz wraps it and hands it to the job listeners, and the
         // trigger repeats the produce on its own until the attempts run out — nothing to do here.
-        await _producer.Produce(
-            exchange,
-            string.Empty,
-            Mandatory(context.MergedJobDataMap),
-            body,
-            headers,
-            cancellationToken);
+        using (CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+        {
+            timeout.CancelAfter(ProduceTimeout);
+            await _producer.Produce(
+                exchange,
+                string.Empty,
+                Mandatory(context.MergedJobDataMap),
+                body,
+                headers,
+                timeout.Token);
+        }
 
         // produced: the job is done for good — deleting the durable job takes any pending
-        // repetition with it (and cleans up a re-fired dead-letter).
-        await context.Scheduler.DeleteJob(context.JobDetail.Key, cancellationToken);
+        // repetition with it (and cleans up a re-fired dead-letter). Not cancellable: a shutdown
+        // between the produce and the delete would leave the trigger to produce the message again.
+        try
+        {
+            await context.Scheduler.DeleteJob(context.JobDetail.Key, CancellationToken.None);
+        }
+        catch (Exception exception) when (exception is not JobExecutionException)
+        {
+            // the store refused the delete: at least stop the repetitions of a message already produced.
+            throw new JobExecutionException("The retry was produced, but its job could not be deleted.", exception)
+            {
+                UnscheduleAllTriggers = true
+            };
+        }
     }
 
     private static string Exchange(JobDataMap data)

@@ -99,3 +99,22 @@ internal sealed class TestEventSubscriber : EventSubscriber<TestEvent>
         CancellationToken cancellationToken = default
     ) => Task.CompletedTask;
 }
+
+/// <summary>A second handler of <see cref="TestCommand"/>: a command has one handler, so registering it as well
+/// throws.</summary>
+internal sealed class OtherCommandHandler : CommandHandler<TestCommand>
+{
+    public override Task Handle(
+        CommandContext<TestCommand> context,
+        CancellationToken cancellationToken = default
+    ) => Task.CompletedTask;
+}
+
+/// <summary>A second subscriber of <see cref="TestEvent"/>: an event may have many, each on its own queue.</summary>
+internal sealed class OtherEventSubscriber : EventSubscriber<TestEvent>
+{
+    public override Task Handle(
+        EventContext<TestEvent> context,
+        CancellationToken cancellationToken = default
+    ) => Task.CompletedTask;
+}

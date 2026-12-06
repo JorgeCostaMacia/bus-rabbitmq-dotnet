@@ -5,7 +5,8 @@ namespace JorgeCostaMacia.Bus.RabbitMQ.Domain.Events.Errors;
 
 /// <summary>
 /// The body parked to an event's error queue when its subscriber fails terminally — the original event
-/// embedded fully typed together with every error detail and the transport details (exchange, routing
+/// embedded (the parked JSON holds the event as it arrived, so a field this consumer does not know stays in
+/// it) together with every error detail and the transport details (exchange, routing
 /// key, delivery tag, redelivered, headers). The original envelope still travels cloned in the parked
 /// record's headers, with the failure stamped on top.
 /// </summary>
@@ -44,7 +45,7 @@ public sealed record EventError<TEvent> : IErrorMessage
     /// GUIDs.</summary>
     public ImmutableList<KeyValuePair<string, string>> Headers { get; init; }
 
-    /// <summary>The original event, fully typed.</summary>
+    /// <summary>The original event — parked as the JSON that arrived.</summary>
     public TEvent Message { get; init; }
 
     /// <summary>Creates the parked body over the failure's details and the failed event.</summary>

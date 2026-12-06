@@ -273,10 +273,3 @@ dotnet_naming_rule.private_fields_underscore.severity = warning
 dotnet_naming_rule.type_parameters_t_prefixed.symbols = type_parameter_symbol
 dotnet_naming_rule.type_parameters_t_prefixed.style = t_prefix_style
 dotnet_naming_rule.type_parameters_t_prefixed.severity = warning
-
-# ------------------------------------------------------------------------------------------
-# Analyzer severities / intentional suppressions
-# ------------------------------------------------------------------------------------------
-# Building-block types intentionally share their name with the package namespace
-# (Aggregate, GuidMySqlConverter). The .Domain sub-namespace keeps usage unambiguous.
-dotnet_diagnostic.CA1724.severity = none

@@ -20,6 +20,12 @@ internal sealed class ProducerFake : IProducer
     /// <summary>The <c>mandatory</c> flag of each produce in <see cref="Produced"/>, in the same order.</summary>
     public List<bool> Mandatory { get; } = new List<bool>();
 
+    /// <summary>Runs inside each produce, after it is recorded — the seam to act while the job runs.</summary>
+    public Action? OnProduce { get; set; }
+
+    /// <summary>The token of each produce call, failed ones included.</summary>
+    public List<CancellationToken> Tokens { get; } = new List<CancellationToken>();
+
     public Task Park(
         string queue,
         ReadOnlyMemory<byte> body,
@@ -36,6 +42,8 @@ internal sealed class ProducerFake : IProducer
         CancellationToken cancellationToken = default
     )
     {
+        Tokens.Add(cancellationToken);
+
         if (Failure is not null)
         {
             throw Failure;
@@ -43,6 +51,7 @@ internal sealed class ProducerFake : IProducer
 
         Produced.Add((exchange, routingKey, body.ToArray(), headers));
         Mandatory.Add(mandatory);
+        OnProduce?.Invoke();
 
         return Task.CompletedTask;
     }

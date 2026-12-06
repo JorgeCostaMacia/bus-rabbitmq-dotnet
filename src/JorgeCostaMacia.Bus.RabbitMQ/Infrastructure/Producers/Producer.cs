@@ -11,11 +11,13 @@ namespace JorgeCostaMacia.Bus.RabbitMQ.Infrastructure.Producers;
 /// The container-owned outbound gate: publishes through one long-lived, confirmation-enabled
 /// <see cref="IChannel"/> <b>per destination exchange</b> — opened lazily on the first publish to
 /// that exchange from the shared <see cref="Domain.IConnection"/>, reused for the application's
-/// lifetime, and replaced under the gate when the broker closes it. Concurrent publishes share the
-/// destination's channel safely: the client pipelines them and tracks each confirmation, throttling
-/// the outstanding ones on its own — so the channel count is bounded by the routing map, never by
-/// the load. Being the one place every outbound byte flows through, it stamps the producing host's
-/// <c>jcm-host-*</c> headers on each message (so retries and error/fault parking carry them too),
+/// lifetime, and replaced under the gate when the broker closes it. A new channel re-declares its
+/// exchange when the routing map knows it, so an exchange deleted at runtime comes back on the next
+/// publish. Concurrent publishes share the destination's channel safely: the client pipelines them
+/// and tracks each confirmation — so the channel count is bounded by the routing map, never by the
+/// load. Nothing caps the publishes in flight: each send waits for its own confirmation, so the
+/// callers' own concurrency is the bound. Being the one place every outbound byte flows through, it stamps the
+/// producing host's <c>jcm-host-*</c> headers on each message (so retries and error/fault parking carry them too),
 /// and mirrors the envelope's key ids onto the native AMQP <see cref="BasicProperties"/> (message
 /// id, correlation, type, timestamp, app, content type) so RabbitMQ tooling and other clients see
 /// them without decoding the <c>jcm-*</c> headers — which stay the source of truth the contexts read.
@@ -26,6 +28,7 @@ internal sealed class Producer : Domain.IProducer, IAsyncDisposable
 
     private readonly Domain.IConnection _connection;
     private readonly ILogger<Producer> _logger;
+    private readonly IReadOnlyDictionary<string, string> _exchanges;
     private readonly SemaphoreSlim _gate = new SemaphoreSlim(1, 1);
     private readonly ConcurrentDictionary<string, IChannel> _channels = new ConcurrentDictionary<string, IChannel>();
 
@@ -34,13 +37,17 @@ internal sealed class Producer : Domain.IProducer, IAsyncDisposable
     /// <param name="connection">The shared RabbitMQ connection the destination channels are opened on.</param>
     /// <param name="logger">The logger a failed produce is written through, with the outbound delivery
     /// attached.</param>
+    /// <param name="exchanges">The exchange → kind (direct/fanout) map from the producer configurator: the
+    /// exchanges a new channel re-declares.</param>
     public Producer(
         Domain.IConnection connection,
-        ILogger<Producer> logger
+        ILogger<Producer> logger,
+        IReadOnlyDictionary<string, string> exchanges
     )
     {
         _connection = connection;
         _logger = logger;
+        _exchanges = exchanges;
     }
 
     /// <inheritdoc />
@@ -226,8 +233,10 @@ internal sealed class Producer : Domain.IProducer, IAsyncDisposable
 
     /// <summary>
     /// The destination's channel — opened on the first publish to the exchange and reused for the
-    /// application's lifetime; a channel the broker has closed (e.g. an async publish error) is
-    /// replaced under the gate instead of handed out dead.
+    /// application's lifetime; a channel the broker has closed (e.g. a publish to a deleted exchange) is
+    /// replaced under the gate instead of handed out dead. A new channel declares its exchange,
+    /// idempotently and with the consumers' options, when the routing map knows it — as
+    /// <see cref="Park"/> declares its queue.
     /// </summary>
     private async Task<IChannel> ChannelAsync(
         string exchange,
@@ -254,6 +263,25 @@ internal sealed class Producer : Domain.IProducer, IAsyncDisposable
             }
 
             channel = await _connection.CreateChannelAsync(cancellationToken);
+
+            if (_exchanges.TryGetValue(exchange, out string? exchangeType))
+            {
+                try
+                {
+                    await channel.ExchangeDeclareAsync(
+                        exchange,
+                        exchangeType,
+                        durable: true,
+                        autoDelete: false,
+                        cancellationToken: cancellationToken);
+                }
+                catch
+                {
+                    await channel.DisposeAsync();
+
+                    throw;
+                }
+            }
 
             _channels[exchange] = channel;
 

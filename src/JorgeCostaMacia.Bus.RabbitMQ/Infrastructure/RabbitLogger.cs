@@ -54,6 +54,25 @@ internal static class RabbitLogger
         Exception exception
     ) => logger.LogWarning(exception, "ConnectionRecoveryFailed");
 
+    /// <summary>Logs that the broker blocks the connection — a resource alarm (memory, disk): publishes wait until it
+    /// unblocks.</summary>
+    /// <param name="logger">The logger.</param>
+    /// <param name="reason">The broker's reason.</param>
+    public static void LogBlocked(
+        ILogger logger,
+        string reason
+    )
+    {
+        using (LogContext.Push(new PropertyEnricher("Reason", reason)))
+        {
+            logger.LogWarning("ConnectionBlocked");
+        }
+    }
+
+    /// <summary>Logs that the broker unblocks the connection — publishes flow again.</summary>
+    /// <param name="logger">The logger.</param>
+    public static void LogUnblocked(ILogger logger) => logger.LogInformation("ConnectionUnblocked");
+
     /// <summary>Logs an exception thrown by a client callback — a bug in a handler the client invoked, swallowed by the
     /// client otherwise.</summary>
     /// <param name="logger">The logger.</param>

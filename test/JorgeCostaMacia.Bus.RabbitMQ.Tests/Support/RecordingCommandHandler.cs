@@ -12,13 +12,30 @@ internal sealed class RecordingCommandHandler : CommandHandler<TestCommand>
     /// <summary>An exception to fail with, or <see langword="null"/> to succeed.</summary>
     public Exception? Failure { get; set; }
 
-    public override Task Handle(
+    /// <summary>When set, the handler waits for it, and ignores its token — a handler still running when the host
+    /// stops.</summary>
+    public Task? Release { get; set; }
+
+    /// <summary>Completes when the handler starts.</summary>
+    public TaskCompletionSource Entered { get; }
+        = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public override async Task Handle(
         CommandContext<TestCommand> context,
         CancellationToken cancellationToken = default
     )
     {
         Received = context.Message;
+        Entered.TrySetResult();
 
-        return Failure is not null ? Task.FromException(Failure) : Task.CompletedTask;
+        if (Release is not null)
+        {
+            await Release;
+        }
+
+        if (Failure is not null)
+        {
+            throw Failure;
+        }
     }
 }
