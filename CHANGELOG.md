@@ -2,6 +2,17 @@
 
 Every released version, newest first. Each entry starts with what a consumer of these packages has to do, when there is something, then lists every change that reaches them. Changes to the docs, CI, tests or build alone are not listed. Up to 5.1.1, an entry listed only what to act on, and versions with nothing to act on were not listed.
 
+## [8.0.0](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/compare/v7.0.0...v8.0.0) (2026-12-06)
+
+
+### ⚠ BREAKING CHANGES
+
+* a `Send` of a command that no queue receives throws `PublishReturnException`. `IRetryScheduler.Schedule` takes a new `bool mandatory` parameter after the queue. `jcm-error-message` is cut at 1024 characters, and the type headers of generic types no longer carry assembly details.
+
+### Fixed
+
+* lost commands, oversized error headers and unbounded stops ([#6](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/issues/6)) ([f91854f](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/commit/f91854f9c318e3b0be3516af1c20657bec925441))
+
 ## [7.0.0](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/compare/v6.0.0...v7.0.0) (2026-12-04)
 
 
