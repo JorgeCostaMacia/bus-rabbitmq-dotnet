@@ -83,6 +83,8 @@ The `Bus:Connection` section configures the single RabbitMQ connection both side
 
 `retryIntervals` is the retry ladder — one delay per attempt. A `00:00` entry re-publishes the delivery to its exchange **immediately**, envelope cloned and `RetryCount` incremented; a **positive** delay parks the delivery through the optional `IRetryScheduler` to be re-published at its time — register [JorgeCostaMacia.Bus.RabbitMQ.Retry.Quartz](https://www.nuget.org/packages/JorgeCostaMacia.Bus.RabbitMQ.Retry.Quartz/) to enable it; with no scheduler registered it parks as terminal, since it cannot be delayed. `retryExcludeExceptionTypes` skips the ladder for the listed exception types (inheritance-aware). The default is an empty ladder: the first failure parks.
 
+A retry re-publishes the bytes that arrived, not the message serialized again, so a field that this consumer does not know reaches the next attempt unchanged. A command retry is published `mandatory`, like every send; an event retry is not.
+
 Each queue gets two durable park queues, unbound — reached by name via the default exchange, and **born lazily on the first park**: an existing `.error`/`.fault` queue always means there was a failure, and once drained it can simply be deleted — the broker stays clean until the next incident. Parking is loss-proof regardless: each park (re)declares its queue first and publishes `mandatory`, so an unroutable park throws — nacking the original for redelivery — instead of vanishing silently. A terminal handling failure parks to **`{queue}.error`** as a typed error record (the original message fully typed, the whole failure chain and the transport details, with the original envelope cloned in the parked headers); a malformed delivery (an undeserializable body) and a broken error lane park the raw delivery to **`{queue}.fault`** — a delivery without the bus's envelope headers, from a foreign publisher, breaks the error lane on its first failure, since its retry count cannot be read.
 
 Treat a park queue as **exactly as sensitive as the traffic it shadows**: a `.error` record carries the original message body in full — the same domain data as the primary queue — plus the failure detail (exception type, message, stack trace, the inner-exception chain, and any `Exception.Data`), and a `.fault` record carries the raw delivery verbatim. So `{queue}.error` and `{queue}.fault` hold the same payloads as their source, sensitive ones included. Give them the **same vhost and user permissions** as the queue they shadow; never let the park queues pool into a broadly-readable "everything" lane that widens who can read those payloads. And since `Exception.Data` is copied into the parked record, handler authors should never attach a secret (token, credential, patient identifier) to it.
@@ -90,6 +92,12 @@ Treat a park queue as **exactly as sensitive as the traffic it shadows**: a `.er
 ### Topology at startup
 
 The producer declares its own topology: a hosted worker creates every mapped exchange (a command's `direct`, an event's `fanout`) before the app starts serving, so a send-only service does not depend on a consumer having created it. Each consumer declares its exchange and its durable queue bound to it; the `.error` / `.fault` park queues are not part of the startup topology — they are created by the first park. Every declare is idempotent — whoever arrives first creates it, the other's declare is a no-op.
+
+Every command is sent `mandatory`. A command has exactly one consumer, so a `Send` to an exchange that no queue is bound to throws a `PublishReturnException`, instead of being confirmed by the broker and then dropped. Start the consumer first, or catch the exception and retry the send. An event is published without `mandatory`: an event that no service subscribes to yet is not an error.
+
+### Shutdown
+
+Every consumer worker is an `IHostedLifecycleService`. The host calls `StoppingAsync` on every service before it calls `StopAsync` on any one, so every worker sees the stop at the same time: no worker starts new work while the others stop. A delivery in progress sees its token cancelled and stays unacked, for the broker to redeliver. `StopAsync` then waits for the channel to close, up to the host's `ShutdownTimeout`. When that time runs out, the worker logs `StopCanceled` and leaves the channel to the process exit, and the broker redelivers its unacked deliveries.
 
 ## Guarantees & the consumer contract
 
@@ -106,13 +114,15 @@ Message bodies are JSON serialized with .NET's Web defaults — **camelCase** pr
 
 Envelope headers travel as a **`string → string`** table of canonical text: the ids in their dashed GUID form (`jcm-message-id`, `jcm-conversation-id`, `jcm-aggregate-id`, `jcm-aggregate-correlation-id`), the counter (`jcm-retry-count`) as invariant digits, the dates as ISO round-trip. The RabbitMQ .NET client encodes each string value as an AMQP longstr, so the whole envelope is **human-readable in the management UI** — no base64 GUID blobs. The typed materialization (GUID, `int`, date) happens at the reading boundary on the incoming delivery, whose field table hands its values back as bytes. On Kafka the headers stay **raw bytes**, since its header API is natively binary — each transport is idiomatic to its broker.
 
+The type headers (`jcm-message-type`, `jcm-error-type`) carry `Type.ToString()`: the full name of the type, with no assembly name, version or key in its generic arguments. `jcm-error-message` carries at most 1024 characters of the exception message, then `…[truncated, N chars]` with its whole length: RabbitMQ closes the whole connection on a header frame larger than its frame size (128 KiB by default). The parked body keeps the whole message.
+
 ## Logging
 
 Log messages are fixed, low-cardinality grouping keys; every variable detail — exchange, queue, body, the decoded envelope headers, the `BusDescription` outcome expansion — travels as structured properties through Serilog's `LogContext`. Wire `.Enrich.FromLogContext()` into the host's Serilog pipeline (the usual default) so those properties reach the sinks.
 
 ## Requirements
 
-The **.NET 10** or **.NET 11** SDK.
+A project on **.NET 10** or **.NET 11**.
 
 Brings [JorgeCostaMacia.Bus](https://www.nuget.org/packages/JorgeCostaMacia.Bus/) (the transport-agnostic contracts) transitively, plus [RabbitMQ.Client](https://www.nuget.org/packages/RabbitMQ.Client/), [JorgeCostaMacia.DDD.DomainEvent](https://www.nuget.org/packages/JorgeCostaMacia.DDD.DomainEvent/) (the base the messages build on) and [Serilog](https://www.nuget.org/packages/Serilog/) (the log context).
 

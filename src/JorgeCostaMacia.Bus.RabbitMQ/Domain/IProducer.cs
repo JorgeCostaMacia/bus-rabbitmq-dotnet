@@ -14,6 +14,8 @@ internal interface IProducer
     /// (the channel publishes with confirmations); a failure throws.</summary>
     /// <param name="exchange">The exchange to publish to.</param>
     /// <param name="routingKey">The routing key (empty for fanout exchanges).</param>
+    /// <param name="mandatory">Whether an unroutable message throws instead of being dropped — set for commands,
+    /// whose queue must exist; an event with no subscriber is dropped by design.</param>
     /// <param name="body">The raw message body.</param>
     /// <param name="headers">The envelope headers to travel with the message, as canonical <c>string → string</c>
     /// text.</param>
@@ -21,6 +23,7 @@ internal interface IProducer
     Task Produce(
         string exchange,
         string routingKey,
+        bool mandatory,
         ReadOnlyMemory<byte> body,
         IReadOnlyDictionary<string, string> headers,
         CancellationToken cancellationToken = default

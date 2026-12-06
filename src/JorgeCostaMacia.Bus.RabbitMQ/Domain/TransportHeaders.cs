@@ -75,9 +75,18 @@ internal static class TransportHeaders
     ) => headers[key] = value;
 
     /// <summary>
+    /// The longest exception message that the <see cref="ErrorMessage"/> header carries. RabbitMQ refuses a
+    /// header frame larger than its frame size (128 KiB by default) and closes the whole connection, so a longer
+    /// message is cut here; the parked body keeps the whole message.
+    /// </summary>
+    public const int MaxErrorMessageLength = 1024;
+
+    /// <summary>
     /// Stamps a failure onto the (already cloned) envelope — the exception type and message, the
     /// failing queue and the UTC time — so the parked delivery is filterable and reinjectable
     /// header-side. Shared by every error and fault handler so the stamp stays identical across lanes.
+    /// The type is <see cref="Type.ToString"/> (no assembly details in generic arguments), and a message
+    /// longer than <see cref="MaxErrorMessageLength"/> is cut, with its whole length after it.
     /// </summary>
     /// <param name="headers">The headers to stamp — typically a clone of the delivery's envelope.</param>
     /// <param name="error">The failure whose type and message are stamped.</param>
@@ -90,9 +99,27 @@ internal static class TransportHeaders
     {
         Type type = error.GetType();
 
-        Restamp(headers, ErrorType, ToHeader(type.FullName ?? type.Name));
-        Restamp(headers, ErrorMessage, ToHeader(error.Message));
+        Restamp(headers, ErrorType, ToHeader(type.ToString()));
+        Restamp(headers, ErrorMessage, ToHeader(Cut(error.Message)));
         Restamp(headers, ErrorGroupId, ToHeader(groupId));
         Restamp(headers, ErrorOccurredAt, ToHeader(DateTime.UtcNow.ToString("O")));
+    }
+
+    /// <summary>Cuts a message to <see cref="MaxErrorMessageLength"/> characters, never between the two halves of a
+    /// surrogate pair, and writes its whole length after the cut.</summary>
+    /// <param name="message">The exception message.</param>
+    /// <returns>The message itself when it fits, or its first characters and its length.</returns>
+    private static string Cut(string message)
+    {
+        if (message.Length <= MaxErrorMessageLength)
+        {
+            return message;
+        }
+
+        int length = char.IsHighSurrogate(message[MaxErrorMessageLength - 1])
+            ? MaxErrorMessageLength - 1
+            : MaxErrorMessageLength;
+
+        return string.Concat(message.AsSpan(0, length), $"…[truncated, {message.Length} chars]");
     }
 }

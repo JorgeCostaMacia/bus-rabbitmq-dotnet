@@ -62,6 +62,7 @@ public sealed class RetrySchedulerTests
         await new RetryScheduler(factory).Schedule(
             Exchange,
             Queue,
+            true,
             "body"u8.ToArray(),
             Headers(messageId, 2),
             _scheduledAt,
@@ -77,6 +78,32 @@ public sealed class RetrySchedulerTests
         Assert.True(job.RequestsRecovery);
     }
 
+    [Theory]
+    [InlineData(true, "true")]
+    [InlineData(false, "false")]
+    public async Task Schedule_AFailedDelivery_StoresTheMandatoryFlag(bool mandatory, string stored)
+    {
+        Guid messageId = Guid.NewGuid();
+        ISchedulerFactory factory = Factory();
+
+        await new RetryScheduler(factory).Schedule(
+            Exchange,
+            Queue,
+            mandatory,
+            "body"u8.ToArray(),
+            Headers(messageId, 0),
+            _scheduledAt,
+            TestContext.Current.CancellationToken);
+
+        IScheduler scheduler = await factory.GetScheduler(TestContext.Current.CancellationToken);
+        IJobDetail? job = await scheduler.GetJobDetail(
+            new JobKey($"{Queue}:{messageId}:0", Exchange),
+            TestContext.Current.CancellationToken);
+
+        Assert.NotNull(job);
+        Assert.Equal(stored, job.JobDataMap.GetString(RetryJob.MandatoryKey));
+    }
+
     [Fact]
     public async Task Schedule_AFailedDelivery_ParksTheJobAsDurable()
     {
@@ -88,6 +115,7 @@ public sealed class RetrySchedulerTests
         await new RetryScheduler(factory).Schedule(
             Exchange,
             Queue,
+            true,
             "body"u8.ToArray(),
             Headers(messageId, 2),
             _scheduledAt,
@@ -111,6 +139,7 @@ public sealed class RetrySchedulerTests
         await new RetryScheduler(factory).Schedule(
             Exchange,
             Queue,
+            true,
             "body"u8.ToArray(),
             Headers(messageId, 1),
             _scheduledAt,
@@ -134,6 +163,7 @@ public sealed class RetrySchedulerTests
         await new RetryScheduler(factory).Schedule(
             Exchange,
             Queue,
+            true,
             "body"u8.ToArray(),
             Headers(messageId, 1),
             _scheduledAt,
@@ -159,6 +189,7 @@ public sealed class RetrySchedulerTests
         await new RetryScheduler(factory).Schedule(
             Exchange,
             Queue,
+            true,
             "body"u8.ToArray(),
             Headers(messageId, 1),
             _scheduledAt,
@@ -184,6 +215,7 @@ public sealed class RetrySchedulerTests
         await new RetryScheduler(factory).Schedule(
             Exchange,
             Queue,
+            true,
             "hello"u8.ToArray(),
             Headers(messageId, 0),
             _scheduledAt,
@@ -211,6 +243,7 @@ public sealed class RetrySchedulerTests
         await new RetryScheduler(factory).Schedule(
             Exchange,
             Queue,
+            true,
             "body"u8.ToArray(),
             Headers(messageId, 0, ("k", "v"), ("s", "text")),
             _scheduledAt,
@@ -240,6 +273,7 @@ public sealed class RetrySchedulerTests
         await sut.Schedule(
             Exchange,
             Queue,
+            true,
             "body"u8.ToArray(),
             Headers(messageId, 1),
             _scheduledAt,
@@ -247,6 +281,7 @@ public sealed class RetrySchedulerTests
         await sut.Schedule(
             Exchange,
             Queue,
+            true,
             "body"u8.ToArray(),
             Headers(messageId, 1),
             _scheduledAt.AddMinutes(10),
@@ -277,6 +312,7 @@ public sealed class RetrySchedulerTests
             await sut.Schedule(
                 Exchange,
                 queue,
+                true,
                 "body"u8.ToArray(),
                 Headers(messageId, 1),
                 _scheduledAt,
@@ -299,6 +335,7 @@ public sealed class RetrySchedulerTests
         await new RetryScheduler(factory).Schedule(
             Exchange,
             Queue,
+            true,
             "body"u8.ToArray(),
             Headers(retryCount: 0),
             _scheduledAt,

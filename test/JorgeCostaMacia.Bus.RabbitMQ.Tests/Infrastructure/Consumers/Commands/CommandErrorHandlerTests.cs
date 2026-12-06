@@ -156,6 +156,79 @@ public sealed class CommandErrorHandlerTests
     }
 
     [Fact]
+    public async Task Handle_ZeroInterval_RepublishesMandatoryWithTheArrivedBytes()
+    {
+        // the arrived bytes carry a field this consumer does not know: a re-serialized retry would drop it.
+        byte[] arrived = """{"name":"pepe","addedByANewerProducer":42}"""u8.ToArray();
+        ErrorHandler sut = CommandError(ImmutableList.Create(TimeSpan.Zero));
+
+        await sut.Handle(
+            new CommandErrorContext<TestCommand>(
+                new TestCommand("pepe"),
+                Deliveries.Transport(),
+                new InvalidOperationException())
+            { Body = arrived },
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(arrived, Assert.Single(_producer.Produced).Body);
+        Assert.True(Assert.Single(_producer.Mandatory));
+    }
+
+    [Fact]
+    public async Task Handle_PositiveInterval_SchedulesMandatoryWithTheArrivedBytes()
+    {
+        byte[] arrived = """{"name":"pepe","addedByANewerProducer":42}"""u8.ToArray();
+        ErrorHandler sut = CommandError(ImmutableList.Create(TimeSpan.FromMinutes(5)));
+
+        await sut.Handle(
+            new CommandErrorContext<TestCommand>(
+                new TestCommand("pepe"),
+                Deliveries.Transport(),
+                new InvalidOperationException())
+            { Body = arrived },
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(arrived, Assert.Single(_scheduler.Scheduled).Body);
+        Assert.True(Assert.Single(_scheduler.Mandatory));
+    }
+
+    [Fact]
+    public async Task Handle_NoArrivedBytes_RepublishesTheSerializedMessage()
+    {
+        ErrorHandler sut = CommandError(ImmutableList.Create(TimeSpan.Zero));
+
+        await sut.Handle(
+            new CommandErrorContext<TestCommand>(
+                new TestCommand("pepe"),
+                Deliveries.Transport(),
+                new InvalidOperationException()),
+            TestContext.Current.CancellationToken);
+
+        JsonElement body = JsonSerializer.Deserialize<JsonElement>(Assert.Single(_producer.Produced).Body);
+        Assert.Equal("pepe", body.GetProperty("name").GetString());
+    }
+
+    [Fact]
+    public async Task Handle_ALongMessageWithNoLadder_CutsTheHeaderAndParksTheWholeMessage()
+    {
+        string message = new string('x', 200_000);
+
+        await CommandError().Handle(
+            new CommandErrorContext<TestCommand>(
+                new TestCommand("pepe"),
+                Deliveries.Transport(),
+                new InvalidOperationException(message)),
+            TestContext.Current.CancellationToken);
+
+        (_, _, byte[] body, IReadOnlyDictionary<string, string> headers) = Assert.Single(_producer.Produced);
+        Assert.EndsWith(
+            "…[truncated, 200000 chars]",
+            Deliveries.Header(headers, TransportHeaders.ErrorMessage));
+        JsonElement parked = JsonSerializer.Deserialize<JsonElement>(body);
+        Assert.Equal(message, parked.GetProperty("error").GetProperty("message").GetString());
+    }
+
+    [Fact]
     public async Task Handle_APositiveSecondStep_SchedulesTheRetryAtItsDelay()
     {
         // a mixed ladder: the step is picked by the retry count, and its own delay sets the time.

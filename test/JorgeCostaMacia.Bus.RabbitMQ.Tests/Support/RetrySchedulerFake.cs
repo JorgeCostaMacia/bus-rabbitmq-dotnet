@@ -21,9 +21,13 @@ internal sealed class RetrySchedulerFake : IRetryScheduler
 
     public Exception? Failure { get; set; }
 
+    /// <summary>The <c>mandatory</c> flag of each retry in <see cref="Scheduled"/>, in the same order.</summary>
+    public List<bool> Mandatory { get; } = new List<bool>();
+
     public Task Schedule(
         string exchange,
         string queue,
+        bool mandatory,
         ReadOnlyMemory<byte> body,
         IReadOnlyDictionary<string, string> headers,
         DateTime scheduledAt,
@@ -37,6 +41,7 @@ internal sealed class RetrySchedulerFake : IRetryScheduler
         }
 
         Scheduled.Add((exchange, queue, body.ToArray(), headers, scheduledAt));
+        Mandatory.Add(mandatory);
 
         return Task.CompletedTask;
     }

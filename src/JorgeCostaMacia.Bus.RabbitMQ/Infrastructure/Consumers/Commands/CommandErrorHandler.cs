@@ -132,7 +132,13 @@ internal sealed class CommandErrorHandler<TCommand, TCommandHandler> :
         CancellationToken cancellationToken
     )
     {
-        await _producer.Produce(_exchange, string.Empty, Body(context), RetryHeaders(context), cancellationToken);
+        await _producer.Produce(
+            _exchange,
+            string.Empty,
+            mandatory: true,
+            Body(context),
+            RetryHeaders(context),
+            cancellationToken);
 
         BusLogger.LogRetry(_logger, context.Error, context.RetryCount + 1);
 
@@ -169,6 +175,7 @@ internal sealed class CommandErrorHandler<TCommand, TCommandHandler> :
             await _retryScheduler.Schedule(
                 _exchange,
                 _queue,
+                mandatory: true,
                 Body(context),
                 RetryHeaders(context),
                 scheduledAt,
@@ -209,9 +216,12 @@ internal sealed class CommandErrorHandler<TCommand, TCommandHandler> :
             ErrorHeaders(context),
             cancellationToken);
 
-    /// <summary>The retry's body — the typed command re-serialized.</summary>
-    private static byte[] Body(CommandErrorContext<TCommand> context)
-        => JsonSerializer.SerializeToUtf8Bytes(context.Message, BusSerializer.Options);
+    /// <summary>The retry's body — the bytes that arrived, so a field this consumer does not know travels on; the
+    /// typed command re-serialized only for a context built without them.</summary>
+    private static ReadOnlyMemory<byte> Body(CommandErrorContext<TCommand> context)
+        => context.Body.IsEmpty
+            ? JsonSerializer.SerializeToUtf8Bytes(context.Message, BusSerializer.Options)
+            : context.Body;
 
     /// <summary>The retry's headers — the envelope cloned with <c>RetryCount</c> incremented.</summary>
     private static Dictionary<string, string> RetryHeaders(CommandErrorContext<TCommand> context)

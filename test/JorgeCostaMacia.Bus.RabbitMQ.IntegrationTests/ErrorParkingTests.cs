@@ -1,4 +1,5 @@
 using System.Collections.Immutable;
+using System.Text.Json;
 using JorgeCostaMacia.Bus.RabbitMQ.Domain;
 using JorgeCostaMacia.Bus.RabbitMQ.IntegrationTests.Support;
 using Microsoft.Extensions.Configuration;
@@ -25,6 +26,7 @@ public sealed class ErrorParkingTests : IClassFixture<RabbitMqFixture>
     // The wire contract of the parked error's headers (the bus's internal TransportHeaders, read here as literals).
     private const string ErrorGroupIdHeader = "jcm-error-group-id";
     private const string ErrorTypeHeader = "jcm-error-type";
+    private const string ErrorMessageHeader = "jcm-error-message";
     private const string RetryCountHeader = "jcm-retry-count";
 
     private readonly RabbitMqFixture _fixture;
@@ -79,6 +81,57 @@ public sealed class ErrorParkingTests : IClassFixture<RabbitMqFixture>
 
             // The 00:00 step ran: the parked failure is the immediate retry (count 1), not the original (count 0).
             Assert.Equal("1", Broker.Header(parked, RetryCountHeader));
+        }
+        finally
+        {
+            await host.StopAsync(cancellationToken);
+        }
+    }
+
+    /// <summary>A failure whose message is larger than the AMQP frame parks with a cut header and the whole message
+    /// in the body. Without the cut, the broker closes the connection on the header frame and nothing parks.</summary>
+    [Fact]
+    public async Task Send_ToAHandlerThatThrowsAHugeMessage_ParksItWithACutHeader()
+    {
+        const string exchange = Exchange + ".huge";
+        const string queue = exchange + ".handler";
+        CancellationToken cancellationToken = TestContext.Current.CancellationToken;
+        IConfiguration configuration = _fixture.BuildConfiguration();
+
+        HostApplicationBuilder builder = Host.CreateApplicationBuilder();
+        builder.Services.AddBusContext(
+            configuration,
+            producer => producer.AddCommand<ParkingCommand>(exchange),
+            consumer => consumer.AddCommandHandler<ParkingCommand, HugeFailureCommandHandler>(queue));
+
+        using IHost host = builder.Build();
+        await host.StartAsync(cancellationToken);
+
+        await using IConnection connection = await Broker.ConnectAsync(configuration, cancellationToken);
+
+        try
+        {
+            using (IServiceScope scope = host.Services.CreateScope())
+            {
+                IBus bus = scope.ServiceProvider.GetRequiredService<IBus>();
+                await bus.Send(new ParkingCommand("hello-huge-park"), cancellationToken);
+            }
+
+            BasicGetResult? parked = await Broker.WaitForParkedAsync(
+                connection,
+                queue + ".error",
+                TimeSpan.FromSeconds(45),
+                cancellationToken);
+
+            Assert.True(parked is not null, $"Nothing was parked to '{queue}.error' within 45 seconds.");
+            Assert.EndsWith(
+                $"[truncated, {HugeFailureCommandHandler.MessageLength} chars]",
+                Broker.Header(parked, ErrorMessageHeader));
+
+            using JsonDocument body = JsonDocument.Parse(parked.Body);
+            Assert.Equal(
+                HugeFailureCommandHandler.MessageLength,
+                body.RootElement.GetProperty("error").GetProperty("message").GetString()!.Length);
         }
         finally
         {

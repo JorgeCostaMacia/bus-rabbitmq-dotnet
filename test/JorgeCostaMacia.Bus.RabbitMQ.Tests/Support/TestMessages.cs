@@ -34,6 +34,17 @@ internal sealed record TestCommand : Command
     }
 }
 
+/// <summary>A generic command: its type name carries a type argument.</summary>
+internal sealed record GenericCommand<TValue> : Command
+{
+    public TValue Value { get; init; }
+
+    public GenericCommand(TValue value) : base(null, null, null, null)
+    {
+        Value = value;
+    }
+}
+
 /// <summary>A command no test maps to an exchange.</summary>
 internal sealed record UnmappedCommand : Command
 {

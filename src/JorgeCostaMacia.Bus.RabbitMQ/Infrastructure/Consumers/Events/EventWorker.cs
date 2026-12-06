@@ -82,6 +82,7 @@ internal sealed class EventWorker<TEvent, TEventSubscriber> : ConsumerWorker<Eve
     protected override async Task<ErrorResult> HandleError(
         IServiceProvider services,
         EventContext<TEvent> context,
+        ReadOnlyMemory<byte> body,
         Exception exception,
         CancellationToken cancellationToken
     )
@@ -93,7 +94,10 @@ internal sealed class EventWorker<TEvent, TEventSubscriber> : ConsumerWorker<Eve
             new EventErrorContext<TEvent>(
                 context.Message,
                 context.Transport,
-                exception),
+                exception)
+            {
+                Body = body
+            },
             cancellationToken);
 
         return handler.Result;

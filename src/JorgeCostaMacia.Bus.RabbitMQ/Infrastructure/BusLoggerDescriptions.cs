@@ -21,6 +21,8 @@ internal static class BusLoggerDescriptions
     public const string RetrySchedulerMissing
         = "No retry scheduler is registered; parked to the error queue as terminal.";
     public const string WorkerStopped = "The worker stopped.";
+    public const string WorkerAbandoned
+        = "The stop grace period expired; the channel is left to the process exit, and the broker redelivers its unacked deliveries.";
     public const string ConsumerChannelClosed
         = "The consumer channel closed; automatic recovery restores it, or the worker reopens it itself after a backoff.";
     public const string ConsumerChannelRestored

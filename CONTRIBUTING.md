@@ -20,7 +20,7 @@ gh pr create --base main --title "feat: my change"
 
 The title is a Conventional Commit (`feat: …`, `fix(scope): …`), because the squash turns it into the commit on `main`, and it sets the version: a breaking change (`!`) is a major, a `feat` a minor, and a `fix`, `perf` or `revert` a patch. The other types (`docs`, `ci`, `test`, `build`, `refactor`, `style`, `chore`) change nothing for consumers and make no release. A breaking change ends the description with a `BREAKING CHANGE:` paragraph: what a consumer has to do. CI checks the title, and builds, checks the format and tests.
 
-When the checks pass, the owner merges the pull request. The merge publishes the prerelease `X.Y.Z-dev.<run>` to nuget.org. Then `git switch main && git pull --ff-only`, and delete the local branch with `git branch -D` (after a squash, `-d` refuses it).
+When the checks pass, the owner merges the pull request. The merge publishes the prerelease `X.Y.Z-dev.<run>` to nuget.org. After quick merges, only the last one publishes, and its prerelease has the changes of the ones before. Then `git switch main && git pull --ff-only`, and delete the local branch with `git branch -D` (after a squash, `-d` refuses it).
 
 ## Releasing
 

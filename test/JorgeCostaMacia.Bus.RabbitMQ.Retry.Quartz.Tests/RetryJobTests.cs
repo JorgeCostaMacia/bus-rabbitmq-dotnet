@@ -39,6 +39,37 @@ public sealed class RetryJobTests
     }
 
     [Fact]
+    public async Task Execute_AMandatoryRetry_ProducesItMandatory()
+    {
+        JobDataMap data = Data();
+        data[RetryJob.MandatoryKey] = "true";
+
+        await Execute(data);
+
+        Assert.True(Assert.Single(_producer.Mandatory));
+    }
+
+    [Fact]
+    public async Task Execute_ANotMandatoryRetry_ProducesItNotMandatory()
+    {
+        JobDataMap data = Data();
+        data[RetryJob.MandatoryKey] = "false";
+
+        await Execute(data);
+
+        Assert.False(Assert.Single(_producer.Mandatory));
+    }
+
+    [Fact]
+    public async Task Execute_AJobFromAnOlderVersionWithoutTheMandatoryKey_ProducesItNotMandatory()
+    {
+        // a job parked before the key existed: it is produced as it was then.
+        await Execute(Data());
+
+        Assert.False(Assert.Single(_producer.Mandatory));
+    }
+
+    [Fact]
     public async Task Execute_WithParkedTextHeaders_ProducesThemAsText()
     {
         await Execute(Data(headers: EncodeHeaders(("k", "v"), ("s", "text"))));

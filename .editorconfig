@@ -11,8 +11,12 @@ indent_style = space
 indent_size = 4
 
 # Project / MSBuild / markup files use tabs
-[*.{csproj,vbproj,fsproj,props,targets,slnx,xml,config}]
+[*.{csproj,vbproj,fsproj,props,targets,xml,config}]
 indent_style = tab
+
+# The solution file keeps the 2 spaces that the dotnet sln command writes
+[*.slnx]
+indent_size = 2
 
 [*.{json,yml,yaml}]
 indent_size = 2
@@ -35,7 +39,7 @@ end_of_line = crlf
 # ------------------------------------------------------------------------------------------
 
 # --- Namespaces & usings ---
-# File-scoped namespaces: 'namespace JorgeCostaMacia.Quartz.Domain;' (no braces)
+# File-scoped namespaces: 'namespace JorgeCostaMacia.Bus.RabbitMQ.Domain;' (no braces)
 csharp_style_namespace_declarations = file_scoped:warning
 # Namespace must match the folder path (RootNamespace + folders): Domain/ -> .Domain, Infrastructure/ -> .Infrastructure
 dotnet_style_namespace_match_folder = true:warning
@@ -197,7 +201,7 @@ csharp_preserve_single_line_blocks = true
 csharp_preserve_single_line_statements = false
 
 # Blank-line discipline (the '_experimental' suffix is Microsoft's naming — these have been stable for years)
-# Keep single-line guards: if (x == null) throw ...;  (must stay 'true' to match csharp_prefer_braces = when_multiline)
+# Lets a statement share a line with its header; csharp_prefer_braces = true still puts every if body in braces
 csharp_style_allow_embedded_statements_on_same_line_experimental = true:silent
 # Collapse consecutive blank lines to one
 dotnet_style_allow_multiple_blank_lines_experimental = false:warning

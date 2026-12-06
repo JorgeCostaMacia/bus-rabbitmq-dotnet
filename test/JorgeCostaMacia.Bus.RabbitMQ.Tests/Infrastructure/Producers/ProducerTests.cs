@@ -24,7 +24,7 @@ public sealed class ProducerTests
     [Fact]
     public async Task Produce_AnExchangeAndARoutingKey_PublishesToThem()
     {
-        await Sut().Produce("orders", "rk", "hi"u8.ToArray(), Headers(), TestContext.Current.CancellationToken);
+        await Sut().Produce("orders", "rk", false, "hi"u8.ToArray(), Headers(), TestContext.Current.CancellationToken);
 
         ChannelFake.Publish publish = Assert.Single(_channel.Published);
         Assert.Equal("orders", publish.Exchange);
@@ -35,7 +35,13 @@ public sealed class ProducerTests
     [Fact]
     public async Task Produce_ToAnExchange_MarksTheMessagePersistent()
     {
-        await Sut().Produce("orders", string.Empty, "{}"u8.ToArray(), Headers(), TestContext.Current.CancellationToken);
+        await Sut().Produce(
+            "orders",
+            string.Empty,
+            false,
+            "{}"u8.ToArray(),
+            Headers(),
+            TestContext.Current.CancellationToken);
 
         Assert.True(Assert.Single(_channel.Published).Persistent);
     }
@@ -47,8 +53,20 @@ public sealed class ProducerTests
         // cached channel instead of opening another.
         RabbitProducer sut = Sut();
 
-        await sut.Produce("orders", string.Empty, "{}"u8.ToArray(), Headers(), TestContext.Current.CancellationToken);
-        await sut.Produce("orders", string.Empty, "{}"u8.ToArray(), Headers(), TestContext.Current.CancellationToken);
+        await sut.Produce(
+            "orders",
+            string.Empty,
+            false,
+            "{}"u8.ToArray(),
+            Headers(),
+            TestContext.Current.CancellationToken);
+        await sut.Produce(
+            "orders",
+            string.Empty,
+            false,
+            "{}"u8.ToArray(),
+            Headers(),
+            TestContext.Current.CancellationToken);
 
         Assert.Equal(1, _connection.Created);
     }
@@ -58,10 +76,17 @@ public sealed class ProducerTests
     {
         RabbitProducer sut = Sut();
 
-        await sut.Produce("orders", string.Empty, "{}"u8.ToArray(), Headers(), TestContext.Current.CancellationToken);
+        await sut.Produce(
+            "orders",
+            string.Empty,
+            false,
+            "{}"u8.ToArray(),
+            Headers(),
+            TestContext.Current.CancellationToken);
         await sut.Produce(
             "orders.created",
             string.Empty,
+            false,
             "{}"u8.ToArray(),
             Headers(),
             TestContext.Current.CancellationToken);
@@ -76,12 +101,24 @@ public sealed class ProducerTests
         // must replace it instead of handing out the dead cached one for the application's lifetime.
         RabbitProducer sut = Sut();
 
-        await sut.Produce("orders", string.Empty, "{}"u8.ToArray(), Headers(), TestContext.Current.CancellationToken);
+        await sut.Produce(
+            "orders",
+            string.Empty,
+            false,
+            "{}"u8.ToArray(),
+            Headers(),
+            TestContext.Current.CancellationToken);
 
         Assert.Equal(1, _connection.Created);
 
         _channel.IsOpen = false;
-        await sut.Produce("orders", string.Empty, "{}"u8.ToArray(), Headers(), TestContext.Current.CancellationToken);
+        await sut.Produce(
+            "orders",
+            string.Empty,
+            false,
+            "{}"u8.ToArray(),
+            Headers(),
+            TestContext.Current.CancellationToken);
 
         Assert.Equal(2, _connection.Created);
         Assert.True(_channel.Disposed); // the dead channel was closed, not leaked
@@ -92,7 +129,13 @@ public sealed class ProducerTests
     {
         RabbitProducer sut = Sut();
 
-        await sut.Produce("orders", string.Empty, "{}"u8.ToArray(), Headers(), TestContext.Current.CancellationToken);
+        await sut.Produce(
+            "orders",
+            string.Empty,
+            false,
+            "{}"u8.ToArray(),
+            Headers(),
+            TestContext.Current.CancellationToken);
         await sut.DisposeAsync();
 
         Assert.True(_channel.Disposed);
@@ -122,7 +165,13 @@ public sealed class ProducerTests
     public async Task Produce_ToAnExchange_PublishesWithoutMandatory()
     {
         // an unroutable normal publish is legitimate (a fanout with no subscribers) — only parks trip.
-        await Sut().Produce("orders", string.Empty, "{}"u8.ToArray(), Headers(), TestContext.Current.CancellationToken);
+        await Sut().Produce(
+            "orders",
+            string.Empty,
+            false,
+            "{}"u8.ToArray(),
+            Headers(),
+            TestContext.Current.CancellationToken);
 
         Assert.False(Assert.Single(_channel.Published).Mandatory);
     }
@@ -136,6 +185,7 @@ public sealed class ProducerTests
             () => Sut().Produce(
                 "orders",
                 string.Empty,
+                false,
                 "{}"u8.ToArray(),
                 Headers(),
                 TestContext.Current.CancellationToken));
@@ -165,7 +215,13 @@ public sealed class ProducerTests
     [Fact]
     public async Task Produce_AnEnvelopeWithoutHostHeaders_StampsTheHost()
     {
-        await Sut().Produce("orders", string.Empty, "{}"u8.ToArray(), Headers(), TestContext.Current.CancellationToken);
+        await Sut().Produce(
+            "orders",
+            string.Empty,
+            false,
+            "{}"u8.ToArray(),
+            Headers(),
+            TestContext.Current.CancellationToken);
 
         IReadOnlyDictionary<string, object?> headers = Assert.Single(_channel.Published).Headers!;
         Assert.Equal(Environment.MachineName, Header(headers, TransportHeaders.HostMachineName));
@@ -182,7 +238,13 @@ public sealed class ProducerTests
             [TransportHeaders.HostMachineName] = "another-host"
         };
 
-        await Sut().Produce("orders", string.Empty, "{}"u8.ToArray(), headers, TestContext.Current.CancellationToken);
+        await Sut().Produce(
+            "orders",
+            string.Empty,
+            false,
+            "{}"u8.ToArray(),
+            headers,
+            TestContext.Current.CancellationToken);
 
         Assert.Equal(
             Environment.MachineName,
@@ -198,7 +260,13 @@ public sealed class ProducerTests
             [TransportHeaders.MessageId] = messageId.ToString()
         };
 
-        await Sut().Produce("orders", string.Empty, "{}"u8.ToArray(), headers, TestContext.Current.CancellationToken);
+        await Sut().Produce(
+            "orders",
+            string.Empty,
+            false,
+            "{}"u8.ToArray(),
+            headers,
+            TestContext.Current.CancellationToken);
 
         Assert.Equal(
             messageId.ToString(),
@@ -220,7 +288,13 @@ public sealed class ProducerTests
             [TransportHeaders.MessageOccurredAt] = occurredAt.ToString("O")
         };
 
-        await Sut().Produce("orders", string.Empty, "{}"u8.ToArray(), headers, TestContext.Current.CancellationToken);
+        await Sut().Produce(
+            "orders",
+            string.Empty,
+            false,
+            "{}"u8.ToArray(),
+            headers,
+            TestContext.Current.CancellationToken);
 
         ChannelFake.Publish publish = Assert.Single(_channel.Published);
         Assert.Equal(messageId.ToString(), publish.MessageId);
@@ -242,7 +316,13 @@ public sealed class ProducerTests
             [TransportHeaders.MessageId] = "not-a-guid"
         };
 
-        await Sut().Produce("orders", string.Empty, "{}"u8.ToArray(), headers, TestContext.Current.CancellationToken);
+        await Sut().Produce(
+            "orders",
+            string.Empty,
+            false,
+            "{}"u8.ToArray(),
+            headers,
+            TestContext.Current.CancellationToken);
 
         Assert.Null(Assert.Single(_channel.Published).MessageId);
     }
@@ -261,6 +341,7 @@ public sealed class ProducerTests
                 () => sut.Produce(
                     exchanges[i % exchanges.Length],
                     string.Empty,
+                    false,
                     "{}"u8.ToArray(),
                     Headers(),
                     TestContext.Current.CancellationToken),

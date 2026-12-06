@@ -162,6 +162,43 @@ public sealed class EventErrorHandlerTests
     }
 
     [Fact]
+    public async Task Handle_ZeroInterval_RepublishesNotMandatoryWithTheArrivedBytes()
+    {
+        // the arrived bytes carry a field this subscriber does not know: a re-serialized retry would drop it.
+        byte[] arrived = """{"name":"pepe","addedByANewerProducer":42}"""u8.ToArray();
+        ErrorHandler sut = EventError(ImmutableList.Create(TimeSpan.Zero));
+
+        await sut.Handle(
+            new EventErrorContext<TestEvent>(
+                new TestEvent("pepe"),
+                Deliveries.Transport(),
+                new InvalidOperationException())
+            { Body = arrived },
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(arrived, Assert.Single(_producer.Produced).Body);
+        Assert.False(Assert.Single(_producer.Mandatory));
+    }
+
+    [Fact]
+    public async Task Handle_PositiveInterval_SchedulesNotMandatoryWithTheArrivedBytes()
+    {
+        byte[] arrived = """{"name":"pepe","addedByANewerProducer":42}"""u8.ToArray();
+        ErrorHandler sut = EventError(ImmutableList.Create(TimeSpan.FromMinutes(5)));
+
+        await sut.Handle(
+            new EventErrorContext<TestEvent>(
+                new TestEvent("pepe"),
+                Deliveries.Transport(),
+                new InvalidOperationException())
+            { Body = arrived },
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(arrived, Assert.Single(_scheduler.Scheduled).Body);
+        Assert.False(Assert.Single(_scheduler.Mandatory));
+    }
+
+    [Fact]
     public async Task Handle_TheBrokerIsUnreachable_LeavesUnhandled()
     {
         // the client reports an unreachable broker as an IOException (BrokerUnreachableException): a transient

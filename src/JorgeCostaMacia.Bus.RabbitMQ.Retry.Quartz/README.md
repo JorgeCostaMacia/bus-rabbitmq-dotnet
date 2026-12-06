@@ -48,9 +48,11 @@ services
 
 Each parked retry is a **durable** job grouped under its exchange, named `queue:messageId:retryCount` (traceable; the same delivery parked twice just overwrites itself, and the subscribers of one event never overwrite each other) and described with the failing consumer queue. Its single trigger fires the produce **exactly at the scheduled time**, then repeats it **every five minutes** while it keeps failing — four re-executions after the first fire, the same semantics as the bus's retries. The produce publishes back to the exchange with an **empty routing key**, exactly like the bus's own retries, with the parked envelope intact — retry count incremented and, for an event, the retry targeted to the failing queue only. A successful produce deletes the job; with the attempts exhausted Quartz completes the trigger and the durable job stays **parked as the dead-letter**: trigger-less, visible in the store, re-firable with `IScheduler.TriggerJob` (it deletes itself when a re-fire finally succeeds). The produce exception bubbles out of the job, so any Quartz job listeners (e.g. `JorgeCostaMacia.Quartz.Serilog`) observe every failed attempt.
 
+The job keeps the bytes that arrived, not the message serialized again, and the `mandatory` flag of the produce: a command retry is produced `mandatory`, so a retry that no queue receives fails and stays parked; an event retry is not. A job parked by a version before 8.0, without the flag, is produced without `mandatory`, as it was then.
+
 ## Requirements
 
-The **.NET 10** or **.NET 11** SDK.
+A project on **.NET 10** or **.NET 11**.
 
 Brings [JorgeCostaMacia.Bus.RabbitMQ](https://www.nuget.org/packages/JorgeCostaMacia.Bus.RabbitMQ/) (the bus over RabbitMQ) and [Quartz](https://www.nuget.org/packages/Quartz/) transitively. The samples also use the Quartz packages for dependency injection and hosting ([Quartz.Extensions.DependencyInjection](https://www.nuget.org/packages/Quartz.Extensions.DependencyInjection/), [Quartz.Extensions.Hosting](https://www.nuget.org/packages/Quartz.Extensions.Hosting/)) and for the serializer ([Quartz.Serialization.SystemTextJson](https://www.nuget.org/packages/Quartz.Serialization.SystemTextJson/)), plus the store's database provider (for example [Npgsql](https://www.nuget.org/packages/Npgsql/)): reference those that the application uses.
 

@@ -47,6 +47,7 @@ internal sealed class Producer : Domain.IProducer, IAsyncDisposable
     public async Task Produce(
         string exchange,
         string routingKey,
+        bool mandatory,
         ReadOnlyMemory<byte> body,
         IReadOnlyDictionary<string, string> headers,
         CancellationToken cancellationToken = default
@@ -59,7 +60,7 @@ internal sealed class Producer : Domain.IProducer, IAsyncDisposable
             await channel.BasicPublishAsync(
                 exchange,
                 routingKey,
-                mandatory: false,
+                mandatory: mandatory,
                 basicProperties: Properties(headers),
                 body: body,
                 cancellationToken: cancellationToken);

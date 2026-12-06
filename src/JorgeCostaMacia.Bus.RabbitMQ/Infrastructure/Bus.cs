@@ -116,6 +116,7 @@ internal sealed class Bus : IBus
         await _producer.Produce(
             exchange,
             RoutingKey,
+            message is Command,
             JsonSerializer.SerializeToUtf8Bytes(message, message.GetType(), BusSerializer.Options),
             Prepare(exchange, message),
             cancellationToken);
@@ -135,6 +136,7 @@ internal sealed class Bus : IBus
         await _producer.Produce(
             exchange,
             RoutingKey,
+            message is Command,
             JsonSerializer.SerializeToUtf8Bytes(message, message.GetType(), BusSerializer.Options),
             Prepare(exchange, message, transport),
             cancellationToken);
@@ -193,7 +195,7 @@ internal sealed class Bus : IBus
         return new Dictionary<string, string>
         {
             [TransportHeaders.MessageId] = TransportHeaders.ToHeader(messageId),
-            [TransportHeaders.MessageType] = TransportHeaders.ToHeader(type.FullName ?? type.Name),
+            [TransportHeaders.MessageType] = TransportHeaders.ToHeader(type.ToString()),
             [TransportHeaders.MessageDestinationAddress] = TransportHeaders.ToHeader(exchange),
             [TransportHeaders.MessageOccurredAt] = TransportHeaders.ToHeader(occurredAt),
             [TransportHeaders.ConversationId] = TransportHeaders.ToHeader(messageId),
@@ -237,7 +239,7 @@ internal sealed class Bus : IBus
         TransportHeaders.Restamp(
             headers,
             TransportHeaders.MessageType,
-            TransportHeaders.ToHeader(type.FullName ?? type.Name));
+            TransportHeaders.ToHeader(type.ToString()));
         TransportHeaders.Restamp(
             headers,
             TransportHeaders.MessageOriginAddress,

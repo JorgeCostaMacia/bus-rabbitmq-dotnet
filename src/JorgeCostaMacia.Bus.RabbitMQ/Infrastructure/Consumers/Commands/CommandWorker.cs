@@ -60,6 +60,7 @@ internal sealed class CommandWorker<TCommand, TCommandHandler> :
     protected override async Task<ErrorResult> HandleError(
         IServiceProvider services,
         CommandContext<TCommand> context,
+        ReadOnlyMemory<byte> body,
         Exception exception,
         CancellationToken cancellationToken
     )
@@ -71,7 +72,10 @@ internal sealed class CommandWorker<TCommand, TCommandHandler> :
             new CommandErrorContext<TCommand>(
                 context.Message,
                 context.Transport,
-                exception),
+                exception)
+            {
+                Body = body
+            },
             cancellationToken);
 
         return handler.Result;

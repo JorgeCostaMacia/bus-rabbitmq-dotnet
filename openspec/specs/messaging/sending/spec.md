@@ -1,0 +1,39 @@
+# messaging/sending Specification
+
+## Purpose
+
+Defines what reaches the broker when a service sends a command or publishes an event: whether the broker must route it, and how the message type is named in its headers.
+
+## Requirements
+
+### Requirement: A command is sent mandatory
+
+`IBus.Send` SHALL publish every command, alone or in a batch, with `mandatory`, so a command that no queue receives fails the send instead of being confirmed and dropped.
+
+#### Scenario: A command that no queue receives
+
+- GIVEN the command `PlaceOrder` mapped to the exchange `orders` and no queue bound to `orders`, WHEN a service calls `Send(new PlaceOrder(...))`, THEN the call throws a `PublishReturnException` and the broker holds no message
+
+#### Scenario: A command that a queue receives
+
+- GIVEN the queue `orders.handler` bound to the exchange `orders`, WHEN a service calls `Send(new PlaceOrder(...))`, THEN the call completes and `orders.handler` holds the command
+
+### Requirement: An event is published not mandatory
+
+`IBus.Publish` SHALL publish every event, alone or in a batch, without `mandatory`, so an event that no service subscribes to yet is not an error.
+
+#### Scenario: An event that no queue receives
+
+- GIVEN the event `OrderCreated` mapped to the exchange `orders.created` and no queue bound to it, WHEN a service calls `Publish(new OrderCreated(...))`, THEN the call completes
+
+### Requirement: The message type header has no assembly details
+
+The `jcm-message-type` header SHALL carry the `Type.ToString()` text of the message type: its full name, with no assembly name, version or public key token in its generic arguments.
+
+#### Scenario: A generic command
+
+- GIVEN the command type `GenericCommand<int>`, WHEN a service sends it, THEN `jcm-message-type` is `typeof(GenericCommand<int>).ToString()` and does not contain `Version=`
+
+#### Scenario: A plain command
+
+- GIVEN the command type `Shop.PlaceOrder`, WHEN a service sends it, THEN `jcm-message-type` is `Shop.PlaceOrder`

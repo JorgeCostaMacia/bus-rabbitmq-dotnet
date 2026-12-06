@@ -17,6 +17,9 @@ internal sealed class ProducerFake : IProducer
     /// <summary>When set, every produce throws it — the broker-down seam.</summary>
     public Exception? Failure { get; set; }
 
+    /// <summary>The <c>mandatory</c> flag of each produce in <see cref="Produced"/>, in the same order.</summary>
+    public List<bool> Mandatory { get; } = new List<bool>();
+
     public Task Park(
         string queue,
         ReadOnlyMemory<byte> body,
@@ -27,6 +30,7 @@ internal sealed class ProducerFake : IProducer
     public Task Produce(
         string exchange,
         string routingKey,
+        bool mandatory,
         ReadOnlyMemory<byte> body,
         IReadOnlyDictionary<string, string> headers,
         CancellationToken cancellationToken = default
@@ -38,6 +42,7 @@ internal sealed class ProducerFake : IProducer
         }
 
         Produced.Add((exchange, routingKey, body.ToArray(), headers));
+        Mandatory.Add(mandatory);
 
         return Task.CompletedTask;
     }
