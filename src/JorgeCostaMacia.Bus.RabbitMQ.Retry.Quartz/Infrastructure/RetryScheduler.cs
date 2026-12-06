@@ -46,6 +46,7 @@ internal sealed class RetryScheduler : IRetryScheduler
     public async Task Schedule(
         string exchange,
         string queue,
+        bool mandatory,
         ReadOnlyMemory<byte> body,
         IReadOnlyDictionary<string, string> headers,
         DateTime scheduledAt,
@@ -60,6 +61,7 @@ internal sealed class RetryScheduler : IRetryScheduler
             .WithIdentity(identity, exchange)
             .WithDescription(queue)
             .UsingJobData(RetryJob.ExchangeKey, exchange)
+            .UsingJobData(RetryJob.MandatoryKey, mandatory ? "true" : "false")
             .UsingJobData(RetryJob.BodyKey, Convert.ToBase64String(body.Span))
             .UsingJobData(
                 RetryJob.HeadersKey,

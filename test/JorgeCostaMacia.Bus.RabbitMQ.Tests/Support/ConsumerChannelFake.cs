@@ -126,12 +126,15 @@ internal sealed class ConsumerChannelFake : IConsumerChannel, IConsumerChannelFa
         return Task.CompletedTask;
     }
 
+    /// <summary>When set, the dispose waits for this task — a channel that does not close in time.</summary>
+    public Task? DisposeDelay { get; set; }
+
     /// <inheritdoc />
     public ValueTask DisposeAsync()
     {
         Disposed = true;
 
-        return ValueTask.CompletedTask;
+        return DisposeDelay is null ? ValueTask.CompletedTask : new ValueTask(DisposeDelay);
     }
 
     /// <summary>Drives a delivery into the worker's registered push callback, as the broker would, and awaits its full

@@ -27,6 +27,10 @@ internal sealed class RetryJob : IJob
 {
     public const string ExchangeKey = "exchange";
     public const string BodyKey = "body";
+
+    /// <summary>The job-data key of whether the retry must reach a queue: <c>true</c> for a command. A job parked by an
+    /// earlier version has no such key and is produced as before, without it.</summary>
+    public const string MandatoryKey = "mandatory";
     public const string HeadersKey = "headers";
 
     private readonly IProducer _producer;
@@ -50,7 +54,13 @@ internal sealed class RetryJob : IJob
 
         // a failed produce just throws: Quartz wraps it and hands it to the job listeners, and the
         // trigger repeats the produce on its own until the attempts run out — nothing to do here.
-        await _producer.Produce(exchange, string.Empty, body, headers, cancellationToken);
+        await _producer.Produce(
+            exchange,
+            string.Empty,
+            Mandatory(context.MergedJobDataMap),
+            body,
+            headers,
+            cancellationToken);
 
         // produced: the job is done for good — deleting the durable job takes any pending
         // repetition with it (and cleans up a re-fired dead-letter).
@@ -68,6 +78,11 @@ internal sealed class RetryJob : IJob
 
         return value;
     }
+
+    /// <summary>Reads whether the retry must reach a queue; <see langword="false"/> for a job without the
+    /// key.</summary>
+    private static bool Mandatory(JobDataMap data)
+        => string.Equals(data.GetString(MandatoryKey), "true", StringComparison.Ordinal);
 
     private static byte[] Body(JobDataMap data)
     {

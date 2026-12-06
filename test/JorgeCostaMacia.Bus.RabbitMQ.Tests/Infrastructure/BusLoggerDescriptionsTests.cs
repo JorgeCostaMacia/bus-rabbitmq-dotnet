@@ -25,6 +25,8 @@ public sealed class BusLoggerDescriptionsTests
         ["HandedToFaultHandler"] = "The envelope is unreadable; handed to the fault handler.",
         ["RetrySchedulerMissing"] = "No retry scheduler is registered; parked to the error queue as terminal.",
         ["WorkerStopped"] = "The worker stopped.",
+        ["WorkerAbandoned"]
+            = "The stop grace period expired; the channel is left to the process exit, and the broker redelivers its unacked deliveries.",
         ["ConsumerChannelClosed"]
             = "The consumer channel closed; automatic recovery restores it, or the worker reopens it itself after a backoff.",
         ["ConsumerChannelRestored"]

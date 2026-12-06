@@ -20,9 +20,13 @@ internal sealed class ProducerFake : IProducer
     /// <summary>An exception to fail every publish with, or <see langword="null"/> to succeed.</summary>
     public Exception? Failure { get; set; }
 
+    /// <summary>The <c>mandatory</c> flag of each publish in <see cref="Produced"/>, in the same order.</summary>
+    public List<bool> Mandatory { get; } = new List<bool>();
+
     public Task Produce(
         string exchange,
         string routingKey,
+        bool mandatory,
         ReadOnlyMemory<byte> body,
         IReadOnlyDictionary<string, string> headers,
         CancellationToken cancellationToken = default
@@ -35,6 +39,7 @@ internal sealed class ProducerFake : IProducer
         }
 
         Produced.Add((exchange, routingKey, body.ToArray(), headers));
+        Mandatory.Add(mandatory);
 
         return Task.CompletedTask;
     }
@@ -44,5 +49,5 @@ internal sealed class ProducerFake : IProducer
         ReadOnlyMemory<byte> body,
         IReadOnlyDictionary<string, string> headers,
         CancellationToken cancellationToken = default
-    ) => Produce(string.Empty, queue, body, headers, cancellationToken);
+    ) => Produce(string.Empty, queue, false, body, headers, cancellationToken);
 }

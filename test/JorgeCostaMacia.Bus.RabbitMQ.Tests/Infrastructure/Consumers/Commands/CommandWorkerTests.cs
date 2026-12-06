@@ -540,6 +540,66 @@ public sealed class CommandWorkerTests
     }
 
     [Fact]
+    public async Task StartAsync_HandlerFails_HandsTheArrivedBytesToTheErrorLane()
+    {
+        // the retry re-produces these bytes, not a re-serialized message that drops unknown fields.
+        _handler.Failure = new InvalidOperationException("boom");
+        CapturingCommandErrorHandler errorHandler = new CapturingCommandErrorHandler();
+        ConsumerChannelFake channel = new ConsumerChannelFake();
+        BasicDeliverEventArgs delivery = Deliveries.Delivery(new TestCommand("pepe"));
+        byte[] arrived = delivery.Body.ToArray();
+
+        await Deliver(channel, Worker(channel, errorHandler: errorHandler), delivery);
+
+        Assert.Equal(arrived, errorHandler.Context!.Body.ToArray());
+    }
+
+    [Fact]
+    public async Task StoppingAsync_ADeliveryInTheErrorLane_CancelsItsToken()
+    {
+        // the host calls StoppingAsync on every service before any StopAsync: the in-flight work of every
+        // worker sees the stop at once, not one worker after the other.
+        _handler.Failure = new InvalidOperationException("boom");
+        CapturingCommandErrorHandler errorHandler = new CapturingCommandErrorHandler() { WaitForStop = true };
+        ConsumerChannelFake channel = new ConsumerChannelFake();
+        CommandWorker<TestCommand, RecordingCommandHandler> worker = Worker(channel, errorHandler: errorHandler);
+
+        await worker.StartAsync(TestContext.Current.CancellationToken);
+        Task delivering = channel.DeliverAsync(Deliveries.Delivery(new TestCommand("pepe")));
+        await errorHandler.Entered.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        await worker.StoppingAsync(TestContext.Current.CancellationToken);
+        await delivering.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        Assert.Empty(channel.Acked);
+        Assert.Empty(channel.Nacked);
+        Assert.False(channel.Disposed);
+
+        await worker.StopAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task StopAsync_TheGracePeriodRunsOut_AbandonsTheChannelWithAWarning()
+    {
+        ConsumerChannelFake channel = new ConsumerChannelFake()
+        {
+            DisposeDelay = new TaskCompletionSource().Task
+        };
+        RecordingLogger<CommandWorker<TestCommand, RecordingCommandHandler>> logger
+            = new RecordingLogger<CommandWorker<TestCommand, RecordingCommandHandler>>();
+        CommandWorker<TestCommand, RecordingCommandHandler> worker = Worker(channel, logger: logger);
+        using CancellationTokenSource grace = CancellationTokenSource.CreateLinkedTokenSource(
+            TestContext.Current.CancellationToken);
+        grace.CancelAfter(TimeSpan.FromMilliseconds(100));
+
+        await worker.StartAsync(TestContext.Current.CancellationToken);
+        await worker.StopAsync(grace.Token).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        Assert.Contains((LogLevel.Warning, "StopCanceled"), logger.Logged);
+        Assert.DoesNotContain(logger.Logged, log => log.Message == "WorkerStopped");
+    }
+
+    [Fact]
     public async Task StopAsync_AChannelCloseAfterTheStop_DoesNotResurrect()
     {
         // the shutdown event racing a stop: the worker is already stopping — no warning, and no

@@ -316,6 +316,61 @@ public sealed class BusTests
     }
 
     [Fact]
+    public async Task Send_ACommand_ProducesItMandatory()
+    {
+        // a command has one consumer: a send that no queue receives must fail, not vanish.
+        await CreateSut((typeof(TestCommand), "orders")).Send(
+            new TestCommand("pepe"),
+            TestContext.Current.CancellationToken);
+
+        Assert.True(Assert.Single(_producer.Mandatory));
+    }
+
+    [Fact]
+    public async Task Send_ABatchOfCommands_ProducesEachMandatory()
+    {
+        await CreateSut((typeof(TestCommand), "orders")).Send(
+            new TestCommand[] { new TestCommand("a"), new TestCommand("b") },
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(new bool[] { true, true }, _producer.Mandatory);
+    }
+
+    [Fact]
+    public async Task Publish_AnEvent_ProducesItNotMandatory()
+    {
+        // an event may have no subscriber yet: a publish that no queue receives is not an error.
+        await CreateSut((typeof(TestEvent), "orders.created")).Publish(
+            new TestEvent("pepe"),
+            TestContext.Current.CancellationToken);
+
+        Assert.False(Assert.Single(_producer.Mandatory));
+    }
+
+    [Fact]
+    public async Task Publish_ABatchOfEvents_ProducesEachNotMandatory()
+    {
+        await CreateSut((typeof(TestEvent), "orders.created")).Publish(
+            new TestEvent[] { new TestEvent("a"), new TestEvent("b") },
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(new bool[] { false, false }, _producer.Mandatory);
+    }
+
+    [Fact]
+    public async Task Send_AGenericCommand_StampsTheTypeNameWithoutAssemblyDetails()
+    {
+        // Type.FullName puts the assembly name, version and key of every type argument in the header.
+        await CreateSut((typeof(GenericCommand<int>), "orders")).Send(
+            new GenericCommand<int>(7),
+            TestContext.Current.CancellationToken);
+
+        string? messageType = Header(Assert.Single(_producer.Produced).Headers, TransportHeaders.MessageType);
+        Assert.Equal(typeof(GenericCommand<int>).ToString(), messageType);
+        Assert.DoesNotContain("Version=", messageType);
+    }
+
+    [Fact]
     public async Task Publish_EmptyBatch_ProducesNothing()
     {
         await CreateSut((typeof(TestEvent), "orders.created")).Publish(

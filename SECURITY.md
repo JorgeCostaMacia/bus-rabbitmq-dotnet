@@ -2,7 +2,7 @@
 
 ## Supported Versions
 
-Only the latest major version of each `JorgeCostaMacia.*` package is supported. If you encounter a vulnerability on an older version for which there is no workaround, please upgrade to the latest release.
+Only the latest major version of each `JorgeCostaMacia.*` package is supported. If you encounter a vulnerability on an older version for which there is no workaround, please upgrade to the latest release. A fix for an older major can go to a `release/<major>.x` branch, as [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md) say.
 
 ## Reporting a Vulnerability
 

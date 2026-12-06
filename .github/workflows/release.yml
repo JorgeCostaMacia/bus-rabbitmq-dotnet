@@ -14,6 +14,9 @@ on:
 permissions:
   contents: read
 
+# One run at a time on each branch, never cancelled once it starts: a cancelled run could create the tag of a
+# release and stop before its push to nuget.org. A run that waits is replaced by a newer one, which builds a main that
+# has its changes, so after quick merges only the last one publishes its prerelease.
 concurrency:
   group: release-${{ github.ref }}
 

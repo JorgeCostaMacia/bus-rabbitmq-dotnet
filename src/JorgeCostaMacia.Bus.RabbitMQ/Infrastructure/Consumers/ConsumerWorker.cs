@@ -24,7 +24,7 @@ namespace JorgeCostaMacia.Bus.RabbitMQ.Infrastructure.Consumers;
 /// </summary>
 /// <typeparam name="TContext">The context type the handler receives.</typeparam>
 /// <typeparam name="THandler">The handler type resolved per delivery.</typeparam>
-internal abstract class ConsumerWorker<TContext, THandler> : IHostedService
+internal abstract class ConsumerWorker<TContext, THandler> : IHostedLifecycleService
     where TContext : IContext
     where THandler : IHandler
 {
@@ -118,11 +118,13 @@ internal abstract class ConsumerWorker<TContext, THandler> : IHostedService
     /// verdict.</summary>
     /// <param name="services">The delivery's scoped service provider.</param>
     /// <param name="context">The delivery's context (the handler already ran).</param>
+    /// <param name="body">The bytes of the delivery as they arrived, which a retry produces again.</param>
     /// <param name="exception">The failure the handler raised.</param>
     /// <param name="cancellationToken">A token to cancel the operation.</param>
     protected abstract Task<ErrorResult> HandleError(
         IServiceProvider services,
         TContext context,
+        ReadOnlyMemory<byte> body,
         Exception exception,
         CancellationToken cancellationToken
     );
@@ -141,6 +143,27 @@ internal abstract class ConsumerWorker<TContext, THandler> : IHostedService
         Exception exception,
         CancellationToken cancellationToken
     );
+
+    /// <summary>Nothing to do before the start.</summary>
+    /// <param name="cancellationToken">A token to cancel startup.</param>
+    public Task StartingAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    /// <summary>Nothing to do after the start.</summary>
+    /// <param name="cancellationToken">A token to cancel startup.</param>
+    public Task StartedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+
+    /// <summary>
+    /// Signals the stop as soon as the application starts to stop. The host calls this on every service before
+    /// it calls <see cref="StopAsync"/> on any one, and it calls <see cref="StopAsync"/> one service at a time:
+    /// without this, the last workers would keep starting new deliveries while the first ones stop, and the
+    /// shared grace period could run out before their turn.
+    /// </summary>
+    /// <param name="cancellationToken">A token bounding the stop.</param>
+    public Task StoppingAsync(CancellationToken cancellationToken) => _stopping.CancelAsync();
+
+    /// <summary>Nothing to do after the stop.</summary>
+    /// <param name="cancellationToken">A token bounding the stop.</param>
+    public Task StoppedAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     /// <summary>Opens the channel, declares the topology (message exchange + queue bound to it), and starts consuming —
     /// the <c>.error</c> / <c>.fault</c> park queues are born lazily, on the first park.</summary>
@@ -454,7 +477,7 @@ internal abstract class ConsumerWorker<TContext, THandler> : IHostedService
         try
         {
             outcome = context is not null
-                ? await HandleError(services, context, exception, _stopping.Token)
+                ? await HandleError(services, context, args.Body, exception, _stopping.Token)
                 : ErrorResult.Faulted;
         }
         catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
@@ -603,11 +626,27 @@ internal abstract class ConsumerWorker<TContext, THandler> : IHostedService
     public async Task StopAsync(CancellationToken cancellationToken)
     {
         await _stopping.CancelAsync();
-        await _resurrection;
 
-        if (_channel is not null)
+        try
         {
-            await _channel.DisposeAsync();
+            await _resurrection.WaitAsync(cancellationToken);
+
+            if (_channel is not null)
+            {
+                await _channel.DisposeAsync().AsTask().WaitAsync(cancellationToken);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // the grace period ran out: the host's stop must not wait for a channel that does not close. The
+            // broker redelivers what the channel left unacked once the process exits.
+            using (BusLogger.WorkerContext(_exchange, _queue))
+            using (BusLogger.DescriptionContext(BusLoggerDescriptions.WorkerAbandoned))
+            {
+                _logger.LogWarning("StopCanceled");
+            }
+
+            return;
         }
 
         using (BusLogger.WorkerContext(_exchange, _queue))

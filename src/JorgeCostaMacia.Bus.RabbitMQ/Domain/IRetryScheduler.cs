@@ -15,6 +15,8 @@ public interface IRetryScheduler
     /// <param name="exchange">The original exchange to produce back to (published with an empty routing key).</param>
     /// <param name="queue">The failing consumer queue — carried for traceability (e.g. the parked retry's
     /// description).</param>
+    /// <param name="mandatory">Whether the retry must reach a queue (a command) — the produce throws when it is
+    /// unroutable, so the implementation repeats it instead of losing it.</param>
     /// <param name="body">The raw message body.</param>
     /// <param name="headers">The envelope to travel with the retry, as canonical <c>string → string</c> text — retry
     /// count and targeting already stamped.</param>
@@ -23,6 +25,7 @@ public interface IRetryScheduler
     Task Schedule(
         string exchange,
         string queue,
+        bool mandatory,
         ReadOnlyMemory<byte> body,
         IReadOnlyDictionary<string, string> headers,
         DateTime scheduledAt,
