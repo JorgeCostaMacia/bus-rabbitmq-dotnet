@@ -2,6 +2,17 @@
 
 Every released version, newest first. Each entry starts with what a consumer of these packages has to do, when there is something, then lists every change that reaches them. Changes to the docs, CI, tests or build alone are not listed. Up to 5.1.1, an entry listed only what to act on, and versions with nothing to act on were not listed.
 
+## [10.0.0](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/compare/v9.0.1...v10.0.0) (2026-12-08)
+
+
+### ⚠ BREAKING CHANGES
+
+* a second AddBusContext call now throws InvalidOperationException at startup. Register the whole bus in one call: every message in the producer lambda and every handler in the consumer lambda.
+
+### Fixed
+
+* refuse a second AddBusContext ([#14](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/issues/14)) ([e82f70e](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/commit/e82f70e090f9e04fc3e2d89ac81c989edffa5be5))
+
 ## [9.0.1](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/compare/v9.0.0...v9.0.1) (2026-12-06)
 
 
