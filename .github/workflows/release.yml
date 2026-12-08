@@ -23,10 +23,15 @@ concurrency:
 jobs:
   release-please:
     uses: JorgeCostaMacia/github-workflows/.github/workflows/github-release-please.yml@v4
+    # The token of the App jorgecostamacia-release, from the environment release, does every write. GitHub still
+    # checks these permissions against the called workflow before it runs.
     permissions:
       contents: write
       pull-requests: write
       issues: write
+    with:
+      app: true
+    secrets: inherit
 
   build:
     needs: release-please
@@ -39,6 +44,9 @@ jobs:
         11.0.x
       # No release in this run: the prerelease X.Y.Z-dev.<run>. The merge of the release pull request: X.Y.Z.
       prerelease: ${{ needs.release-please.outputs.release_created != 'true' }}
+      # The commit of the release, older than the pushed one when this run replaced a waiting one. Empty when the
+      # run created no release: then the pushed commit is built.
+      ref: ${{ needs.release-please.outputs.sha }}
 
   publish:
     needs: build
