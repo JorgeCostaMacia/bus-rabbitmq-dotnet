@@ -69,7 +69,8 @@ Skills that apply to this repo — let them trigger, or invoke explicitly. The f
 
 A skill listed here but missing on this machine is one command away: `claude plugin marketplace add JorgeCostaMacia/code-harness` (or `JorgeCostaMacia/agent-harness`, `dotnet/skills`) once, then `claude plugin install <plugin>@<marketplace>` (for example `bus@jorgecostamacia-code-skills`, `git@jorgecostamacia-agent-skills`).
 
-- **`bus-dotnet`** (with **`messaging`**) — how services use this transport: the `Command`/`Event` records and their two constructors, thin handlers and subscribers, `Send`/`Publish` with the incoming transport, the retry ladder with `ValidationException` excluded, retries parked in Quartz and run by a separate jobs worker, the route and handler naming, the producer and consumer maps (the admin map that the skill names is Kafka's: RabbitMQ has none). A change here is a change in what that skill describes: keep the two in step.
+- **`bus-dotnet`** (with **`messaging`**) — how services use this transport: the `Command`/`Event` records and their two constructors, thin handlers and subscribers, `Send`/`Publish` with the incoming transport, the retry ladder with `ValidationException` excluded, retries scheduled in Quartz and run by a separate jobs worker, the route and handler naming, the producer and consumer maps. A change here is a change in what that skill describes: keep the two in step.
+- **`bus-rabbitmq-dotnet`** — the decisions on top of this transport: a direct exchange per command and a fanout per event, one queue per handler or subscriber named after its route, the topology declared by the services at startup, commands sent mandatory, prefetch as the parallelism, the park queues, one broker user per service.
 - **`logging-dotnet`** (with **`logging`**) — the logging style the transport's logger follows: fixed messages, every variable value through the log context, correlation in every scope.
 - **`code-style-dotnet`** — how the C# is written: explicit types, the 120-column width with declarations and constructions vertical, comments wrapped too, the gates.
 - **`build-dotnet`** — the three-tier `Directory.Build.props`, the single `VersionPrefix`, CPM, the three-day package age, the NuGet audit as a build gate, the library's packing metadata, and the `nuget.config` base.
@@ -85,7 +86,7 @@ A skill listed here but missing on this machine is one command away: `claude plu
 - **`dotnet-test`** / **`dotnet-test-migration`** — tests; the xUnit v4 / MTP v2 setup.
 - **`dotnet-upgrade`** — target-framework migrations.
 
-Not relevant to this repo (skip): `bus-kafka-dotnet` (the Kafka decisions are bus-kafka-dotnet's), `validation-dotnet`, `ddd-dotnet`, `efcore-dotnet` (no FluentValidation, value objects or EF here — messages are primitive DTO contracts; boundary validation is the consuming app's job), `clean-architecture-dotnet`, `dotnet-aspnetcore` (that's http-dotnet), `dotnet-ai`, `dotnet-maui`, `dotnet-blazor`, `dotnet-data`, `dotnet-template-engine`, `dotnet11`, `dotnet-diag`, `dotnet-advanced`.
+Not relevant to this repo (skip): `bus-kafka-dotnet` (the Kafka decisions), `validation-dotnet`, `ddd-dotnet`, `efcore-dotnet` (no FluentValidation, value objects or EF here — messages are primitive DTO contracts; boundary validation is the consuming app's job), `clean-architecture-dotnet`, `dotnet-aspnetcore` (that's http-dotnet), `dotnet-ai`, `dotnet-maui`, `dotnet-blazor`, `dotnet-data`, `dotnet-template-engine`, `dotnet11`, `dotnet-diag`, `dotnet-advanced`.
 
 ## Build & test
 
