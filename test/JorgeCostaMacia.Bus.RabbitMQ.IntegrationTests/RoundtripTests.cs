@@ -25,7 +25,7 @@ public sealed class RoundtripTests : IClassFixture<RabbitMqFixture>
     }
 
     /// <summary>A sent command is delivered to its handler carrying the original payload.</summary>
-    [Fact]
+    [Fact(Timeout = TestTimeout.Milliseconds)]
     public async Task Send_ToARegisteredHandler_DeliversTheCommandWithItsPayload()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;

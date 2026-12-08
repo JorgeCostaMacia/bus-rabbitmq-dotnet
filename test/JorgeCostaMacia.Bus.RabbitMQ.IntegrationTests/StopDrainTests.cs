@@ -27,7 +27,7 @@ public sealed class StopDrainTests : IClassFixture<RabbitMqFixture>
     }
 
     /// <summary>A handler that finishes after the stop began is acked: the queue is empty afterwards.</summary>
-    [Fact]
+    [Fact(Timeout = TestTimeout.Milliseconds)]
     public async Task StopAsync_AHandlerThatFinishesAfterTheStopBegan_IsAcked()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
