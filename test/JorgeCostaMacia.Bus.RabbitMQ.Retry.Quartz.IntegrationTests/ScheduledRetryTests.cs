@@ -36,7 +36,7 @@ public sealed class ScheduledRetryTests : IClassFixture<RetryQuartzFixture>
 
     /// <summary>A failed delivery is parked as a durable Quartz job in Postgres and redelivered when its trigger
     /// fires.</summary>
-    [Fact]
+    [Fact(Timeout = TestTimeout.Milliseconds)]
     public async Task Send_ToAHandlerThatFailsOnceWithATimedRetryStep_ParksItInPostgresAndRedeliversIt()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;

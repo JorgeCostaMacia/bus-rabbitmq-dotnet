@@ -36,7 +36,7 @@ public sealed class FailureIsolationTests : IClassFixture<RabbitMqFixture>
 
     /// <summary>Every good command of a sequence is handled and every poison command is parked, without a failure
     /// stalling the others.</summary>
-    [Fact]
+    [Fact(Timeout = TestTimeout.Milliseconds)]
     public async Task Send_GoodAndPoisonCommandsMixed_HandlesEveryGoodOneAndParksEveryPoisonOneWithoutStalling()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;

@@ -34,7 +34,7 @@ public sealed class ResurrectionTests : IClassFixture<RabbitMqFixture>
     }
 
     /// <summary>Deleting the queue cancels the consumer; the worker resurrects and keeps processing.</summary>
-    [Fact]
+    [Fact(Timeout = TestTimeout.Milliseconds)]
     public async Task Send_AfterTheConsumerQueueIsDeleted_ResurrectsTheConsumerAndKeepsHandling()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;

@@ -34,7 +34,7 @@ public sealed class FaultParkingTests : IClassFixture<RabbitMqFixture>
 
     /// <summary>A malformed body that cannot be deserialized breaks the delivery and is parked to the queue's
     /// <c>.fault</c>.</summary>
-    [Fact]
+    [Fact(Timeout = TestTimeout.Milliseconds)]
     public async Task StartAsync_AMalformedBody_ParksTheDeliveryToTheFaultQueue()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;

@@ -38,7 +38,7 @@ public sealed class AtLeastOnceDeliveryTests : IClassFixture<RabbitMqFixture>
     }
 
     /// <summary>Every send is delivered at least once, also when two sends carry the same payload.</summary>
-    [Fact]
+    [Fact(Timeout = TestTimeout.Milliseconds)]
     public async Task Send_EveryCommandTwice_DeliversEverySendAtLeastOnce()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;

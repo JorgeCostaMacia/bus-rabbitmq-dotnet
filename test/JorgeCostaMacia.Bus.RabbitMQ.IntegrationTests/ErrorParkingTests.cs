@@ -40,7 +40,7 @@ public sealed class ErrorParkingTests : IClassFixture<RabbitMqFixture>
 
     /// <summary>A handler that always throws exhausts its retry ladder and the failure is parked to the queue's
     /// <c>.error</c>.</summary>
-    [Fact]
+    [Fact(Timeout = TestTimeout.Milliseconds)]
     public async Task Send_ToAHandlerThatAlwaysThrows_ParksTheFailureToTheErrorQueue()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
@@ -90,7 +90,7 @@ public sealed class ErrorParkingTests : IClassFixture<RabbitMqFixture>
 
     /// <summary>A failure whose message is larger than the AMQP frame parks with a cut header and the whole message
     /// in the body. Without the cut, the broker closes the connection on the header frame and nothing parks.</summary>
-    [Fact]
+    [Fact(Timeout = TestTimeout.Milliseconds)]
     public async Task Send_ToAHandlerThatThrowsAHugeMessage_ParksItWithACutHeader()
     {
         const string exchange = Exchange + ".huge";

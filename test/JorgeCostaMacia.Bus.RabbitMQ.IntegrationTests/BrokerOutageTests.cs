@@ -52,7 +52,7 @@ public sealed class BrokerOutageTests : IClassFixture<RabbitMqFixture>
 
     /// <summary>Every distinct message is handled, sent before or after the broker closed the connection, and the
     /// connection recovers with one consumer on the queue.</summary>
-    [Fact]
+    [Fact(Timeout = TestTimeout.Milliseconds)]
     public async Task Send_WithTheBrokerClosingTheConnectionMidLoad_RecoversAndHandlesEveryDistinctMessage()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;

@@ -24,7 +24,7 @@ public sealed class UnroutableSendTests : IClassFixture<RabbitMqFixture>
     }
 
     /// <summary>A command sent to an exchange with no bound queue throws a returned publish.</summary>
-    [Fact]
+    [Fact(Timeout = TestTimeout.Milliseconds)]
     public async Task Send_ToAnExchangeWithNoQueue_Throws()
     {
         CancellationToken cancellationToken = TestContext.Current.CancellationToken;
