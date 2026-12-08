@@ -1,0 +1,26 @@
+# Pull request code: the checks of the code of every pull request to main or to a release/<major>.x branch. It runs
+# only when the code changes: an edit of the title or the description does not run it.
+# build: the gate of dotnet-build-nuget: the convention guards, build, format check, test and pack, no publish.
+name: Pull request code
+
+on:
+  pull_request:
+    branches: [main, 'release/*.x']
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pull-request-code-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    uses: JorgeCostaMacia/github-workflows/.github/workflows/dotnet-build-nuget.yml@v4
+    with:
+      solution: bus-rabbitmq-dotnet.slnx
+      # Both targets build and test: the net10.0 tests need the .NET 10 runtime, which its SDK brings.
+      dotnet-version: |
+        10.0.x
+        11.0.x
