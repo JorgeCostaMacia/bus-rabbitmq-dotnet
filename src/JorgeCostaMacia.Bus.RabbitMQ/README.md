@@ -17,7 +17,7 @@ dotnet add package JorgeCostaMacia.Bus.RabbitMQ
 
 ## Usage
 
-One `AddBusContext` call registers the whole bus over the `Bus:Connection` configuration section. The **producer** lambda maps each message this service sends or publishes to its exchange — a command's `direct`, an event's `fanout`; the optional **consumer** lambda registers this service's handlers, each on its own queue (name it after the consuming group, e.g. `orders.handler`, `billing.on.orders.placed.subscriber`) — omit it for a send-only service. Events mirror commands with the `AddEvent<TEvent>` / `AddEventSubscriber<TEvent, TEventSubscriber>` pair: the fanout exchange copies each event to every bound queue, so one queue per subscribing group. A second `AddBusContext` call fails at startup.
+One `AddBusContext` call registers the whole bus over the `Bus:Connection` configuration section. The **producer** lambda maps each message this service sends or publishes to its exchange — a command's `direct`, an event's `fanout`; the optional **consumer** lambda registers this service's handlers, each on its own queue (name it after the consuming group, e.g. `orders.handler`, `billing.on.orders.placed.subscriber`) — omit it for a send-only service. Events mirror commands with the `AddEvent<TEvent>` / `AddEventSubscriber<TEvent, TEventSubscriber>` pair: the fanout exchange copies each event to every bound queue, so one queue per subscribing group.
 
 ```csharp
 services.AddBusContext(configuration,
