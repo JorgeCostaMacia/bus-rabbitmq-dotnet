@@ -16,6 +16,7 @@ namespace JorgeCostaMacia.Bus.RabbitMQ.Infrastructure;
 /// included. The send side maps messages to exchanges through the
 /// <see cref="ProducerConfigurator"/>; the optional consume side registers its handlers and their
 /// hosted consumers through the <see cref="ConsumerConfigurator"/> (omit it for a send-only service).
+/// The bus is registered once: a second <c>AddBusContext</c> throws.
 /// </summary>
 internal static class BusInfrastructureContext
 {
@@ -35,6 +36,14 @@ internal static class BusInfrastructureContext
         Action<ConsumerConfigurator>? consumer = null
     )
     {
+        // a second registration would add a second connection, and a second hosted consumer for every handler.
+        if (services.Any(service => service.ServiceType == typeof(BusRegistration)))
+        {
+            throw new InvalidOperationException("AddBusContext is already called; register the bus once.");
+        }
+
+        services.AddSingleton<BusRegistration>();
+
         ConnectionConfiguration connectionConfiguration = CreateConnectionConfiguration(configuration);
 
         ProducerConfigurator producerConfigurator = new ProducerConfigurator();
@@ -99,5 +108,11 @@ internal static class BusInfrastructureContext
         }
 
         return connectionConfiguration;
+    }
+
+    /// <summary>Marks the service collection where the bus is registered, so that a second registration
+    /// throws.</summary>
+    private sealed class BusRegistration
+    {
     }
 }

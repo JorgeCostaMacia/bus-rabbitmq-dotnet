@@ -120,6 +120,19 @@ public sealed class BusContextTests
     }
 
     [Fact]
+    public void AddBusContext_Twice_Throws()
+    {
+        // a second call would register a second connection and a second set of workers.
+        ServiceCollection services = new ServiceCollection();
+        services.AddBusContext(Configuration(), _ => { });
+
+        InvalidOperationException exception = Assert.Throws<InvalidOperationException>(
+            () => services.AddBusContext(Configuration(), _ => { }));
+
+        Assert.Equal("AddBusContext is already called; register the bus once.", exception.Message);
+    }
+
+    [Fact]
     public void AddCommandHandler_TheSameHandlerTwice_Throws()
     {
         // a second registration would share the first one's keyed error and fault handlers.
