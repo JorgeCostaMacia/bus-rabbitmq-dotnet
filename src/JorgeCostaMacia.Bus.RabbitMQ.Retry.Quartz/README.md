@@ -43,10 +43,12 @@ services
 services
     .AddBusContext(configuration, producer => producer.AddCommand<PlaceOrder>("orders"))
     .AddQuartz(q => q.UsePersistentStore(/* the same store */))
-    .AddQuartzHostedService();
+    .AddQuartzHostedService(options => options.WaitForJobsToComplete = true);
 ```
 
 Each parked retry is a **durable** job grouped under its exchange, named `queue:messageId:retryCount` (traceable; the same delivery parked twice just overwrites itself, and the subscribers of one event never overwrite each other) and described with the failing consumer queue. Its single trigger fires the produce **exactly at the scheduled time**, then repeats it **every five minutes** while it keeps failing — four re-executions after the first fire, the same semantics as the bus's retries. The produce publishes back to the exchange with an **empty routing key**, exactly like the bus's own retries, with the parked envelope intact — retry count incremented and, for an event, the retry targeted to the failing queue only. A successful produce deletes the job; with the attempts exhausted Quartz completes the trigger and the durable job stays **parked as the dead-letter**: trigger-less, visible in the store, re-firable with `IScheduler.TriggerJob` (it deletes itself when a re-fire finally succeeds). The produce exception bubbles out of the job, so any Quartz job listeners (e.g. `JorgeCostaMacia.Quartz.Serilog`) observe every failed attempt.
+
+The worker fleet waits for the running jobs at shutdown (`WaitForJobsToComplete`, as in the sample): otherwise the store can close under a running fire, its delete fails, and the next fire produces the retry again.
 
 A fire that the scheduler missed while it was down runs at once, with the repetitions it still had: the trigger states its misfire instruction, so the scheduler's default does not decide it. A Quartz retry policy (`UseDefaultRetryPolicy`) does not apply to these jobs, since the trigger's repetitions are the retries. A produce that takes more than 30 seconds (a connection the broker blocks, for example) fails the fire, and the next repetition tries again. `AddRetryContext` fails the host start when the application did not register Quartz.
 
