@@ -148,7 +148,7 @@ internal sealed class CommandErrorHandler<TCommand, TCommandHandler> :
             RetryHeaders(context),
             cancellationToken);
 
-        BusLogger.LogRetry(_logger, context.Error, context.RetryCount + 1);
+        BusLogger.LogRetry(_logger, "HandlerFailed", context.Error, context.RetryCount + 1);
 
         return ErrorResult.Retried;
     }
@@ -189,7 +189,7 @@ internal sealed class CommandErrorHandler<TCommand, TCommandHandler> :
                 scheduledAt,
                 cancellationToken);
 
-            BusLogger.LogRetry(_logger, context.Error, context.RetryCount + 1, scheduledAt);
+            BusLogger.LogRetry(_logger, "HandlerFailed", context.Error, context.RetryCount + 1, scheduledAt);
 
             return ErrorResult.Scheduled;
         }

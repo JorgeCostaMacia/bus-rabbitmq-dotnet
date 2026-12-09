@@ -156,6 +156,40 @@ public sealed class CommandErrorHandlerTests
     }
 
     [Fact]
+    public async Task Handle_ZeroInterval_LogsHandlerFailedAsWarning()
+    {
+        RecordingLogger<TestCommand> logger = new RecordingLogger<TestCommand>();
+        ErrorHandler sut = CommandError(ImmutableList.Create(TimeSpan.Zero), logger: logger);
+
+        await sut.Handle(
+            new CommandErrorContext<TestCommand>(
+                new TestCommand("pepe"),
+                Deliveries.Transport(),
+                new InvalidOperationException()),
+            TestContext.Current.CancellationToken);
+
+        Assert.Single(_producer.Produced);
+        Assert.Equal((LogLevel.Warning, "HandlerFailed"), Assert.Single(logger.Logged));
+    }
+
+    [Fact]
+    public async Task Handle_PositiveInterval_LogsHandlerFailedAsWarning()
+    {
+        RecordingLogger<TestCommand> logger = new RecordingLogger<TestCommand>();
+        ErrorHandler sut = CommandError(ImmutableList.Create(TimeSpan.FromMinutes(5)), logger: logger);
+
+        await sut.Handle(
+            new CommandErrorContext<TestCommand>(
+                new TestCommand("pepe"),
+                Deliveries.Transport(),
+                new InvalidOperationException()),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(ErrorResult.Scheduled, sut.Result);
+        Assert.Equal((LogLevel.Warning, "HandlerFailed"), Assert.Single(logger.Logged));
+    }
+
+    [Fact]
     public async Task Handle_ZeroInterval_RepublishesMandatoryWithTheArrivedBytes()
     {
         // the arrived bytes carry a field this consumer does not know: a re-serialized retry would drop it.
