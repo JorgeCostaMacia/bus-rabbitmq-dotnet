@@ -16,7 +16,9 @@ permissions:
 
 # One run at a time on each branch, never cancelled once it starts: a cancelled run could create the tag of a
 # release and stop before its push to nuget.org. A run that waits is replaced by a newer one, which builds a main that
-# has its changes, so after quick merges only the last one publishes its prerelease.
+# has its changes, so after quick merges only the last one publishes its prerelease. When the replaced run was the
+# merge of the release pull request, the newer run publishes that release from the commit of its tag instead, and the
+# commits after it get their prerelease on the next push to main.
 concurrency:
   group: release-${{ github.ref }}
 
