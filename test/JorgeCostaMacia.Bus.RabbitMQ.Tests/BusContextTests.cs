@@ -235,6 +235,43 @@ public sealed class BusContextTests
                 _ => { }));
 
         Assert.Contains("orders", exception.Message);
+        Assert.Contains("cannot share one", exception.Message);
+    }
+
+    [Fact]
+    public void AddBusContext_TwoCommandsSharingAnExchange_Throws()
+    {
+        // every message is published with an empty routing key and every queue binds with one, so each handler
+        // would receive the other type's messages and deserialize them as its own.
+        InvalidOperationException exception = Assert.Throws<InvalidOperationException>(
+            () => new ServiceCollection().AddBusContext(
+                Configuration(),
+                producer => producer
+                    .AddCommand<TestCommand>("orders")
+                    .AddCommand<UnmappedCommand>("orders"),
+                _ => { }));
+
+        Assert.Equal(
+            $"'orders' is already mapped to '{typeof(TestCommand).FullName}'; "
+            + $"'{typeof(UnmappedCommand).FullName}' needs an exchange of its own.",
+            exception.Message);
+    }
+
+    [Fact]
+    public void AddBusContext_TwoEventsSharingAnExchange_Throws()
+    {
+        InvalidOperationException exception = Assert.Throws<InvalidOperationException>(
+            () => new ServiceCollection().AddBusContext(
+                Configuration(),
+                producer => producer
+                    .AddEvent<TestEvent>("orders.created")
+                    .AddEvent<OtherEvent>("orders.created"),
+                _ => { }));
+
+        Assert.Equal(
+            $"'orders.created' is already mapped to '{typeof(TestEvent).FullName}'; "
+            + $"'{typeof(OtherEvent).FullName}' needs an exchange of its own.",
+            exception.Message);
     }
 
     [Fact]

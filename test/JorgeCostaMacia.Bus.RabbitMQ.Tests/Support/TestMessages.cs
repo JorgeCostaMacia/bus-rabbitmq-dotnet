@@ -45,10 +45,18 @@ internal sealed record GenericCommand<TValue> : Command
     }
 }
 
-/// <summary>A command no test maps to an exchange.</summary>
+/// <summary>A command that the tests leave unmapped, except to share an exchange with <see cref="TestCommand"/>.</summary>
 internal sealed record UnmappedCommand : Command
 {
     public UnmappedCommand() : base(null, null, null, null)
+    {
+    }
+}
+
+/// <summary>A second event, to share an exchange with <see cref="TestEvent"/>.</summary>
+internal sealed record OtherEvent : Event
+{
+    public OtherEvent() : base(null, null, null, null)
     {
     }
 }
