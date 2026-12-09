@@ -17,7 +17,7 @@ implemented_by:
     name: "Claude Opus"
     version: "5.5"
     reasoning_effort: "low"
-last_implementation_at: "2026-12-09T18:43:28Z"
+last_implementation_at: "2026-12-09T20:38:15Z"
 ---
 
 # Retry logs and one exchange per message, for 11.0.0
@@ -78,11 +78,11 @@ ProducerConfigurator AddEvent<TEvent>(string exchange)      // throws InvalidOpe
 
 - `BusContextTests`: two commands on one exchange throw, two events on one exchange throw, and the message names the exchange and both types. A command and an event on one exchange still throw the direct/fanout message: tighten `AddBusContext_ACommandAndAnEventSharingAnExchange_Throws` to assert `cannot share one`. The existing tests already cover the same type mapped twice and each message on its own exchange.
 
-- [ ] In `ProducerConfigurator`, add an exchange → message type map. The checks run in this order, before any map changes: the same type mapped twice keeps its "already mapped to an exchange" message; a command and an event on one exchange keep the direct/fanout message; only then a different type of the same kind on a taken exchange throws the new message. Add `<exception>` tags to `AddCommand` and `AddEvent`.
-- [ ] Add `OtherEvent` to `Support\TestMessages.cs`, with the constructor of `UnmappedCommand`, and the two tests in `BusContextTests`, copying `AddBusContext_ACommandAndAnEventSharingAnExchange_Throws` with `TestCommand` and `UnmappedCommand`, and `TestEvent` and `OtherEvent`.
-- [ ] In the package README, say that two message types cannot share an exchange and that startup throws when they do.
-- [ ] Run the build, the format check and the tests, and fix what fails.
+- [x] In `ProducerConfigurator`, add an exchange → message type map. The checks run in this order, before any map changes: the same type mapped twice keeps its "already mapped to an exchange" message; a command and an event on one exchange keep the direct/fanout message; only then a different type of the same kind on a taken exchange throws the new message. Add `<exception>` tags to `AddCommand` and `AddEvent`.
+- [x] Add `OtherEvent` to `Support\TestMessages.cs`, with the constructor of `UnmappedCommand`, and the two tests in `BusContextTests`, copying `AddBusContext_ACommandAndAnEventSharingAnExchange_Throws` with `TestCommand` and `UnmappedCommand`, and `TestEvent` and `OtherEvent`.
+- [x] In the package README, say that two message types cannot share an exchange and that startup throws when they do.
+- [x] Run the build, the format check and the tests, and fix what fails.
 
 ## Next step
 
-Phase 1 is done. Run `/implement-plan-phase` to implement phase 2 after the pull request of phase 1 is merged.
+All phases are done and the change is archived. After this pull request is merged, merge the release pull request.
