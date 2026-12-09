@@ -56,11 +56,32 @@ The job name holds the queue, the message id and the retry count, and the job gr
 
 The job keeps the bytes that arrived, not the message serialized again, and the `mandatory` flag of the produce: a command retry is produced `mandatory`, so a retry that no queue receives fails and stays parked; an event retry is not. A job parked by a version before 8.0, without the flag, is produced without `mandatory`, as it was then.
 
+### Finding and replaying dead-letters
+
+A dead-letter is a **durable retry job with no trigger** left in the store. List them straight from the Quartz tables (Postgres, default prefix `qrtz_`; with `WithPostgresDefaults` of [JorgeCostaMacia.Quartz](https://www.nuget.org/packages/JorgeCostaMacia.Quartz/), the tables are `<schema>.job_details` and `<schema>.triggers`); the filter on the job class leaves out the application's own durable jobs:
+
+```sql
+SELECT jd.job_name, jd.job_group, jd.description   -- queue:messageId:retryCount, exchange, failing queue
+FROM qrtz_job_details jd
+LEFT JOIN qrtz_triggers t
+  ON  t.sched_name = jd.sched_name
+  AND t.job_name  = jd.job_name
+  AND t.job_group = jd.job_group
+WHERE jd.is_durable = true
+  AND jd.job_class_name LIKE 'JorgeCostaMacia.Bus.RabbitMQ.Retry.Quartz.Infrastructure.RetryJob%'
+  AND t.trigger_name IS NULL;                       -- no trigger => the retry ladder is exhausted
+```
+
+A delete that fails after a successful produce unschedules the job's triggers, so the retry is not produced again; the job stays in the store without a trigger. So a trigger-less job is a dead-letter, or a retry that was produced but whose delete failed. Before you re-fire one, check that its message did not reach its queue already (its `jcm-message-id` and `jcm-retry-count`). Re-fire one to retry the produce (it deletes itself once the produce finally succeeds):
+
+```csharp
+await scheduler.TriggerJob(new JobKey(jobName, jobGroup), cancellationToken);
+```
 ## Requirements
 
 A project on **.NET 10** or **.NET 11**.
 
-Brings [JorgeCostaMacia.Bus.RabbitMQ](https://www.nuget.org/packages/JorgeCostaMacia.Bus.RabbitMQ/) (the bus over RabbitMQ) and [Quartz](https://www.nuget.org/packages/Quartz/) transitively. The samples also use the Quartz packages for dependency injection and hosting ([Quartz.Extensions.DependencyInjection](https://www.nuget.org/packages/Quartz.Extensions.DependencyInjection/), [Quartz.Extensions.Hosting](https://www.nuget.org/packages/Quartz.Extensions.Hosting/)) and for the serializer ([Quartz.Serialization.SystemTextJson](https://www.nuget.org/packages/Quartz.Serialization.SystemTextJson/)), plus the store's database provider (for example [Npgsql](https://www.nuget.org/packages/Npgsql/)): reference those that the application uses.
+Brings [JorgeCostaMacia.Bus.RabbitMQ](https://www.nuget.org/packages/JorgeCostaMacia.Bus.RabbitMQ/) (the bus over RabbitMQ) and [Quartz](https://www.nuget.org/packages/Quartz/) transitively. Since Quartz 4, `Quartz` holds the dependency injection, the hosting and the System.Text.Json serializer that the samples use: the packages `Quartz.Extensions.DependencyInjection`, `Quartz.Extensions.Hosting` and `Quartz.Serialization.SystemTextJson` are empty. The samples also need the store's database provider (for example [Npgsql](https://www.nuget.org/packages/Npgsql/)).
 
 ## About
 

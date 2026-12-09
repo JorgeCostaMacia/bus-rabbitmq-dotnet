@@ -8,9 +8,6 @@
 	<ItemGroup>
 		<PackageReference Include="Microsoft.Extensions.Hosting" />
 		<PackageReference Include="Npgsql" />
-		<PackageReference Include="Quartz.Extensions.DependencyInjection" />
-		<PackageReference Include="Quartz.Extensions.Hosting" />
-		<PackageReference Include="Quartz.Serialization.SystemTextJson" />
 		<PackageReference Include="Testcontainers" />
 		<PackageReference Include="Testcontainers.PostgreSql" />
 		<PackageReference Include="Testcontainers.RabbitMq" />

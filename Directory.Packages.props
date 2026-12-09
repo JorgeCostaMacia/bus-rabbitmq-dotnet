@@ -22,9 +22,6 @@
 		<PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="11.0.0" />
 		<PackageVersion Include="Npgsql" Version="11.0.0" />
 		<PackageVersion Include="Quartz" Version="4.9.2" />
-		<PackageVersion Include="Quartz.Extensions.DependencyInjection" Version="4.9.2" />
-		<PackageVersion Include="Quartz.Extensions.Hosting" Version="4.9.2" />
-		<PackageVersion Include="Quartz.Serialization.SystemTextJson" Version="4.9.2" />
 		<PackageVersion Include="RabbitMQ.Client" Version="7.3.0" />
 		<PackageVersion Include="Serilog" Version="4.4.1" />
 		<PackageVersion Include="Testcontainers" Version="4.17.0" />

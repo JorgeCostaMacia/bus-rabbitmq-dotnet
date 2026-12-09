@@ -52,10 +52,17 @@ public sealed class PlaceOrderHandler : CommandHandler<PlaceOrder>
 ```
 
 ```csharp
-public sealed class OrdersService(IBus bus)
+public sealed class OrdersService
 {
+    private readonly IBus _bus;
+
+    public OrdersService(IBus bus)
+    {
+        _bus = bus;
+    }
+
     public Task Place(string orderId, CancellationToken cancellationToken = default)
-        => bus.Send(new PlaceOrder(orderId), cancellationToken);
+        => _bus.Send(new PlaceOrder(orderId), cancellationToken);
 }
 ```
 
