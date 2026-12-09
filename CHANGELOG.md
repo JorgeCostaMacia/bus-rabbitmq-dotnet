@@ -2,6 +2,17 @@
 
 Every released version, newest first. Each entry starts with what a consumer of these packages has to do, when there is something, then lists every change that reaches them. Changes to the docs, CI, tests or build alone are not listed. Up to 5.1.1, an entry listed only what to act on, and versions with nothing to act on were not listed.
 
+## [12.0.0](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/compare/v11.0.0...v12.0.0) (2026-12-09)
+
+
+### ⚠ BREAKING CHANGES
+
+* **deps:** JorgeCostaMacia.Bus.RabbitMQ now needs JorgeCostaMacia.DDD.DomainEvent 13.0.2 or later. Its API is the same as in 12.x. If your project references JorgeCostaMacia.DDD.DomainEvent 12.x directly, raise it to 13.0.2, or the restore fails with NU1605 (package downgrade). The other JorgeCostaMacia.DDD.* packages can stay on 12.x, but 13.x changes the range of the date and UUID value objects: read the ddd-dotnet 13.0.0 notes before you raise them.
+
+### Fixed
+
+* **deps:** require JorgeCostaMacia.DDD.DomainEvent 13.0.2, and bump JorgeCostaMacia.Bus, Serilog and Microsoft.Extensions.* ([#25](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/issues/25)) ([56dab77](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/commit/56dab77bf9b96adaa16aca4ab69c94882eedf5b3))
+
 ## [11.0.0](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/compare/v10.0.1...v11.0.0) (2026-12-09)
 
 
