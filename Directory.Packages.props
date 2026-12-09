@@ -9,7 +9,7 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-		<PackageVersion Include="JorgeCostaMacia.Bus" Version="5.1.1" />
+		<PackageVersion Include="JorgeCostaMacia.Bus" Version="5.1.2" />
 		<PackageVersion Include="JorgeCostaMacia.DDD.DomainEvent" Version="13.0.2" />
 		<PackageVersion Include="Microsoft.Extensions.Configuration" Version="11.0.1" />
 		<PackageVersion Include="Microsoft.Extensions.Configuration.Binder" Version="11.0.1" />
