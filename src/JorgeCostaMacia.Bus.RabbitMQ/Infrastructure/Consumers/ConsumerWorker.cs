@@ -494,21 +494,21 @@ internal abstract class ConsumerWorker<TContext, THandler> : IHostedLifecycleSer
 
     /// <summary>
     /// A handling failure: hands the delivery to the error handler and acts on its verdict — a requeue,
-    /// schedule or park acks it; a report of <see cref="ErrorResult.Faulted"/> (or a context that never
-    /// built) relays to the fault handler; anything else nacks with requeue to redeliver. An error
-    /// handler that itself throws leaves the delivery nacked-with-requeue rather than tearing down.
-    /// Ack/nack target <paramref name="channel"/> — the channel that delivered the message.
+    /// schedule or park acks it; a report of <see cref="ErrorResult.Faulted"/> relays to the fault
+    /// handler; anything else nacks with requeue to redeliver. An error handler that itself throws
+    /// leaves the delivery nacked-with-requeue rather than tearing down. Ack/nack target
+    /// <paramref name="channel"/> — the channel that delivered the message.
     /// </summary>
     /// <param name="channel">The channel that delivered the message — every ack/nack here targets it.</param>
-    /// <param name="services"></param>
-    /// <param name="args"></param>
-    /// <param name="context"></param>
-    /// <param name="exception"></param>
+    /// <param name="services">The delivery's scope — the error and fault handlers come from it.</param>
+    /// <param name="args">The delivery that failed.</param>
+    /// <param name="context">The context that the handler received.</param>
+    /// <param name="exception">The handler's failure.</param>
     private async Task Error(
         IConsumerChannel channel,
         IServiceProvider services,
         BasicDeliverEventArgs args,
-        TContext? context,
+        TContext context,
         Exception exception
     )
     {
@@ -516,9 +516,7 @@ internal abstract class ConsumerWorker<TContext, THandler> : IHostedLifecycleSer
 
         try
         {
-            outcome = context is not null
-                ? await HandleError(services, context, args.Body, exception, _abortHandling.Token)
-                : ErrorResult.Faulted;
+            outcome = await HandleError(services, context, args.Body, exception, _abortHandling.Token);
         }
         catch (OperationCanceledException) when (_abortHandling.IsCancellationRequested)
         {
@@ -562,9 +560,9 @@ internal abstract class ConsumerWorker<TContext, THandler> : IHostedLifecycleSer
     /// Ack/nack target <paramref name="channel"/> — the channel that delivered the message.
     /// </summary>
     /// <param name="channel">The channel that delivered the message — every ack/nack here targets it.</param>
-    /// <param name="services"></param>
-    /// <param name="args"></param>
-    /// <param name="exception"></param>
+    /// <param name="services">The delivery's scope — the fault handler comes from it.</param>
+    /// <param name="args">The delivery that broke.</param>
+    /// <param name="exception">The failure that broke it.</param>
     private async Task Fault(
         IConsumerChannel channel,
         IServiceProvider services,
@@ -624,8 +622,8 @@ internal abstract class ConsumerWorker<TContext, THandler> : IHostedLifecycleSer
 
     /// <summary>
     /// Nacks the delivery with requeue on the channel that delivered it — it was not dealt with and
-    /// redelivers. A requeued delivery comes back immediately, so a persistent failure would spin hot
-    /// (× prefetch): the nack waits a second first (like the Kafka worker's consume backoff), skipped
+    /// redelivers. A requeued delivery comes back immediately, so a persistent failure would spin hot:
+    /// the nack waits a second first (like the Kafka worker's consume backoff), skipped
     /// when stopping so shutdown doesn't linger. Targeting the delivering channel keeps a resurrection
     /// swap from nacking the fresh channel with this channel's tag. A nack failure is tolerated like an
     /// ack failure: if that channel already died the nack throws, but the unacked delivery redelivers on

@@ -23,6 +23,12 @@ internal sealed class ProducerFake : IProducer
     /// <summary>The <c>mandatory</c> flag of each publish in <see cref="Produced"/>, in the same order.</summary>
     public List<bool> Mandatory { get; } = new List<bool>();
 
+    /// <summary>Runs before the first publish — a test starts the worker's stop here, mid-delivery.</summary>
+    public Func<Task>? Stop { get; set; }
+
+    /// <summary>The stop that <see cref="Stop"/> started, for the test to await.</summary>
+    public Task? Stopping { get; private set; }
+
     public Task Produce(
         string exchange,
         string routingKey,
@@ -32,7 +38,17 @@ internal sealed class ProducerFake : IProducer
         CancellationToken cancellationToken = default
     )
     {
-        // a faulted task, never a synchronous throw — the real producer is asynchronous.
+        if (Stop is not null && Stopping is null)
+        {
+            Stopping = Stop();
+        }
+
+        // a canceled or faulted task, never a synchronous throw — the real producer is asynchronous.
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return Task.FromCanceled(cancellationToken);
+        }
+
         if (Failure is not null)
         {
             return Task.FromException(Failure);

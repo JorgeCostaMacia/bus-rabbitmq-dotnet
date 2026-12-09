@@ -139,6 +139,41 @@ public sealed class EventWorkerTests
     }
 
     [Fact]
+    public async Task StartAsync_TheGracePeriodRunsOutWhileTheErrorHandlerRequeues_LeavesItUnackedWithoutNack()
+    {
+        // the real error handler lets the cancellation out instead of reporting Unhandled, which a nack would follow.
+        _subscriber.Failure = new InvalidOperationException("boom");
+        ConsumerChannelFake channel = new ConsumerChannelFake();
+        EventWorker<TestEvent, RecordingEventSubscriber> worker = Worker(channel, ImmutableList.Create(TimeSpan.Zero));
+        _producer.Stop = () => worker.StopAsync(new CancellationToken(canceled: true));
+
+        await worker.StartAsync(TestContext.Current.CancellationToken);
+        await channel.DeliverAsync(Deliveries.Delivery(new TestEvent("pepe")));
+        await _producer.Stopping!.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        Assert.Empty(channel.Acked);
+        Assert.Empty(channel.Nacked);
+        Assert.Empty(_producer.Produced);
+    }
+
+    [Fact]
+    public async Task StartAsync_TheGracePeriodRunsOutWhileTheFaultHandlerParks_LeavesItUnackedWithoutNack()
+    {
+        // the real fault handler lets the cancellation out instead of reporting Unhandled, which a nack would follow.
+        ConsumerChannelFake channel = new ConsumerChannelFake();
+        EventWorker<TestEvent, RecordingEventSubscriber> worker = Worker(channel);
+        _producer.Stop = () => worker.StopAsync(new CancellationToken(canceled: true));
+
+        await worker.StartAsync(TestContext.Current.CancellationToken);
+        await channel.DeliverAsync(Deliveries.Garbage());
+        await _producer.Stopping!.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        Assert.Empty(channel.Acked);
+        Assert.Empty(channel.Nacked);
+        Assert.Empty(_producer.Produced);
+    }
+
+    [Fact]
     public async Task StartAsync_AMalformedBody_ParksToTheFaultQueueAndAcks()
     {
         ConsumerChannelFake channel = new ConsumerChannelFake();

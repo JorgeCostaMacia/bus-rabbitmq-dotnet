@@ -5,7 +5,7 @@ using RabbitMQ.Client;
 namespace JorgeCostaMacia.Bus.RabbitMQ.Infrastructure.Producers;
 
 /// <summary>
-/// The send side of the bus's configuration: maps each message this service sends or publishes to its
+/// The send side of the bus's configuration: maps each message this service sends, publishes or consumes to its
 /// exchange (<see cref="AddCommand{TCommand}"/> / <see cref="AddEvent{TEvent}"/>). It owns the
 /// type → exchange routing map — the single source of truth for a message's exchange — which the bus
 /// reads to publish and the consumer side reads to bind its queues. The connection is shared (bound

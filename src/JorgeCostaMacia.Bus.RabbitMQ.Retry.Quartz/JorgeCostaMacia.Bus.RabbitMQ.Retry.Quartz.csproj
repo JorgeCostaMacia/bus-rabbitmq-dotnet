@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
-		<Description>Quartz-backed delayed retry for JorgeCostaMacia.Bus.RabbitMQ — a persistent, clustered IRetryScheduler that parks a failed delivery as a durable Quartz job and re-produces it to its exchange when the delay elapses, retrying every five minutes while the produce keeps failing and staying parked as a dead-letter when the attempts run out. Bring your own Quartz store: register the scheduler on the service whose handlers retry; the worker fleet just runs Quartz against the shared store.</Description>
+		<Description>Quartz-backed delayed retry for JorgeCostaMacia.Bus.RabbitMQ — a persistent, clustered IRetryScheduler that parks a failed delivery as a durable Quartz job and re-produces it to its exchange when the delay elapses, retrying every five minutes while the produce keeps failing and staying parked as a dead-letter when the attempts run out. Bring your own Quartz store: register the scheduler on the service whose handlers retry; the worker fleet registers the bus and runs Quartz against the shared store.</Description>
 		<PackageTags>bus,rabbitmq,quartz,retry,scheduling,messaging</PackageTags>
 	</PropertyGroup>
 

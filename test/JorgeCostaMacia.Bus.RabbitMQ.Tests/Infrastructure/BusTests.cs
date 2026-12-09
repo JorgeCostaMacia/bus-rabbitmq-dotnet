@@ -119,6 +119,36 @@ public sealed class BusTests
     }
 
     [Fact]
+    public async Task Publish_WithTheTransportOfAReinjectedDelivery_DropsTheFailureThatParkedIt()
+    {
+        // a delivery reinjected from a park still carries its failure: the new message does not.
+        Dictionary<string, object?> inbound = new Dictionary<string, object?>()
+        {
+            [TransportHeaders.MessageDestinationAddress] = "orders"u8.ToArray(),
+            [TransportHeaders.ConversationId] = Encoding.UTF8.GetBytes(Guid.NewGuid().ToString()),
+            [TransportHeaders.ErrorType] = "System.InvalidOperationException"u8.ToArray(),
+            [TransportHeaders.ErrorMessage] = "boom"u8.ToArray(),
+            [TransportHeaders.ErrorGroupId] = "orders.on.place-order"u8.ToArray(),
+            [TransportHeaders.ErrorOccurredAt] = Encoding.UTF8.GetBytes(DateTime.UtcNow.ToString("O"))
+        };
+
+        Transport transport = new Transport(
+            inbound,
+            "orders",
+            string.Empty,
+            deliveryTag: 10,
+            redelivered: false);
+
+        await CreateSut((typeof(TestEvent), "payments")).Publish(
+            new TestEvent("pepe"),
+            transport,
+            TestContext.Current.CancellationToken);
+
+        (_, _, _, IReadOnlyDictionary<string, string> headers) = Assert.Single(_producer.Produced);
+        Assert.DoesNotContain(headers.Keys, key => TransportHeaders.ErrorHeaders.Contains(key));
+    }
+
+    [Fact]
     public async Task Publish_WithTransportAndAnUntargetedEvent_ClearsTheInboundTargeting()
     {
         // the continuation re-stamps AggregateConsumers from the outbound message: an untargeted

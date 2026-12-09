@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines what the consumer parks on the `.error` exchange when a handler fails, and which failures of the park leave the delivery for the broker to redeliver.
+Defines what the consumer parks on the `.error` queue when a handler fails, and which failures of the park leave the delivery for the broker to redeliver.
 
 ## Requirements
 

@@ -18,6 +18,8 @@ namespace JorgeCostaMacia.Bus.RabbitMQ.Infrastructure.Consumers.Events;
 /// terminal failure parks an <see cref="EventError{TEvent}"/> to the <c>{queue}.error</c> queue.
 /// Reports through <c>Result</c>: a publish failure or a scheduler hiccup leaves it
 /// <see cref="ErrorResult.Unhandled"/> (redelivers); an unexpected break reports <see cref="ErrorResult.Faulted"/>.
+/// Only the end of the grace period comes out, as an <see cref="OperationCanceledException"/>: the worker leaves the
+/// delivery unacked, without a nack.
 /// </summary>
 /// <typeparam name="TEvent">The event type this handler manages the failures of.</typeparam>
 /// <typeparam name="TEventSubscriber">The subscriber it is paired with.</typeparam>
@@ -91,6 +93,11 @@ internal sealed class EventErrorHandler<TEvent, TEventSubscriber> : EventErrorHa
             Result = _retryIntervals[context.RetryCount] > TimeSpan.Zero
                 ? await Schedule(context, cancellationToken)
                 : await Requeue(context, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // the grace period ran out: the worker leaves the delivery unacked, without a nack.
+            throw;
         }
         catch (OperationCanceledException)
         {
@@ -186,6 +193,11 @@ internal sealed class EventErrorHandler<TEvent, TEventSubscriber> : EventErrorHa
             BusLogger.LogRetry(_logger, context.Error, context.RetryCount + 1, scheduledAt);
 
             return ErrorResult.Scheduled;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // the grace period ran out: the worker leaves the delivery unacked, without a nack.
+            throw;
         }
         catch (OperationCanceledException)
         {

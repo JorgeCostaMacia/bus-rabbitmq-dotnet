@@ -16,7 +16,8 @@ namespace JorgeCostaMacia.Bus.RabbitMQ.Infrastructure.Consumers.Commands;
 /// <c>{queue}.error</c> as terminal, since it cannot be delayed); a terminal failure parks a
 /// <see cref="CommandError{TCommand}"/> to the <c>{queue}.error</c> queue. Reports through
 /// <c>Result</c>: a publish failure or a scheduler hiccup leaves it <see cref="ErrorResult.Unhandled"/>
-/// (redelivers); an unexpected break reports <see cref="ErrorResult.Faulted"/>.
+/// (redelivers); an unexpected break reports <see cref="ErrorResult.Faulted"/>. Only the end of the grace period comes
+/// out, as an <see cref="OperationCanceledException"/>: the worker leaves the delivery unacked, without a nack.
 /// </summary>
 /// <typeparam name="TCommand">The command type this handler manages the failures of.</typeparam>
 /// <typeparam name="TCommandHandler">The command handler it is paired with.</typeparam>
@@ -91,6 +92,11 @@ internal sealed class CommandErrorHandler<TCommand, TCommandHandler> :
             Result = _retryIntervals[context.RetryCount] > TimeSpan.Zero
                 ? await Schedule(context, cancellationToken)
                 : await Requeue(context, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // the grace period ran out: the worker leaves the delivery unacked, without a nack.
+            throw;
         }
         catch (OperationCanceledException)
         {
@@ -186,6 +192,11 @@ internal sealed class CommandErrorHandler<TCommand, TCommandHandler> :
             BusLogger.LogRetry(_logger, context.Error, context.RetryCount + 1, scheduledAt);
 
             return ErrorResult.Scheduled;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // the grace period ran out: the worker leaves the delivery unacked, without a nack.
+            throw;
         }
         catch (OperationCanceledException)
         {

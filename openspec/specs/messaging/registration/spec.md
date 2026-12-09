@@ -33,3 +33,11 @@ Defines how the bus is registered in the service collection: one bus for the who
 #### Scenario: Two subscribers of one event
 
 - GIVEN a subscriber of `OrderPlaced` on `orders.audit`, WHEN another subscriber of `OrderPlaced` is registered on `orders.mail`, THEN the registration succeeds
+
+### Requirement: A second AddBusContext throws
+
+`AddBusContext` SHALL throw an `InvalidOperationException` when it is called a second time on the same service collection.
+
+#### Scenario: Two calls
+
+- GIVEN a service collection with `AddBusContext`, WHEN `AddBusContext` is called again, THEN it throws an `InvalidOperationException`
