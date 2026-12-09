@@ -2,6 +2,15 @@
 
 Every released version, newest first. Each entry starts with what a consumer of these packages has to do, when there is something, then lists every change that reaches them. Changes to the docs, CI, tests or build alone are not listed. Up to 5.1.1, an entry listed only what to act on, and versions with nothing to act on were not listed.
 
+## [10.0.1](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/compare/v10.0.0...v10.0.1) (2026-12-09)
+
+
+### Fixed
+
+* correct the package docs on prefetch, the producer map and deduplication ([e18136d](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/commit/e18136dbb6adddae5fa6b94ea7e13c1f4e82b543))
+* drop the failure headers of a delivery from the messages that its handler sends ([e18136d](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/commit/e18136dbb6adddae5fa6b94ea7e13c1f4e82b543))
+* leave a delivery unacked when the grace period runs out in the error or fault lane ([e18136d](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/commit/e18136dbb6adddae5fa6b94ea7e13c1f4e82b543))
+
 ## [10.0.0](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/compare/v9.0.1...v10.0.0) (2026-12-08)
 
 
