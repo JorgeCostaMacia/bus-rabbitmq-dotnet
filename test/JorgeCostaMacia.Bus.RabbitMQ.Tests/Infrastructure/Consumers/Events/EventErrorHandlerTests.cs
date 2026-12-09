@@ -162,6 +162,40 @@ public sealed class EventErrorHandlerTests
     }
 
     [Fact]
+    public async Task Handle_ZeroInterval_LogsSubscriberFailedAsWarning()
+    {
+        RecordingLogger<TestEvent> logger = new RecordingLogger<TestEvent>();
+        ErrorHandler sut = EventError(ImmutableList.Create(TimeSpan.Zero), logger: logger);
+
+        await sut.Handle(
+            new EventErrorContext<TestEvent>(
+                new TestEvent("pepe"),
+                Deliveries.Transport(),
+                new InvalidOperationException()),
+            TestContext.Current.CancellationToken);
+
+        Assert.Single(_producer.Produced);
+        Assert.Equal((LogLevel.Warning, "SubscriberFailed"), Assert.Single(logger.Logged));
+    }
+
+    [Fact]
+    public async Task Handle_PositiveInterval_LogsSubscriberFailedAsWarning()
+    {
+        RecordingLogger<TestEvent> logger = new RecordingLogger<TestEvent>();
+        ErrorHandler sut = EventError(ImmutableList.Create(TimeSpan.FromMinutes(5)), logger: logger);
+
+        await sut.Handle(
+            new EventErrorContext<TestEvent>(
+                new TestEvent("pepe"),
+                Deliveries.Transport(),
+                new InvalidOperationException()),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(ErrorResult.Scheduled, sut.Result);
+        Assert.Equal((LogLevel.Warning, "SubscriberFailed"), Assert.Single(logger.Logged));
+    }
+
+    [Fact]
     public async Task Handle_ZeroInterval_RepublishesNotMandatoryWithTheArrivedBytes()
     {
         // the arrived bytes carry a field this subscriber does not know: a re-serialized retry would drop it.

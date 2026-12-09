@@ -149,7 +149,7 @@ internal sealed class EventErrorHandler<TEvent, TEventSubscriber> : EventErrorHa
             RetryHeaders(context),
             cancellationToken);
 
-        BusLogger.LogRetry(_logger, context.Error, context.RetryCount + 1);
+        BusLogger.LogRetry(_logger, "SubscriberFailed", context.Error, context.RetryCount + 1);
 
         return ErrorResult.Retried;
     }
@@ -190,7 +190,7 @@ internal sealed class EventErrorHandler<TEvent, TEventSubscriber> : EventErrorHa
                 scheduledAt,
                 cancellationToken);
 
-            BusLogger.LogRetry(_logger, context.Error, context.RetryCount + 1, scheduledAt);
+            BusLogger.LogRetry(_logger, "SubscriberFailed", context.Error, context.RetryCount + 1, scheduledAt);
 
             return ErrorResult.Scheduled;
         }

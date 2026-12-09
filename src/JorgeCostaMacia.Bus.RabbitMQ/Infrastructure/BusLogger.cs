@@ -116,10 +116,13 @@ internal static class BusLogger
 
     /// <summary>Logs a failed handling republished to retry, with the retry number in the context.</summary>
     /// <param name="logger">The logger.</param>
+    /// <param name="message">The failure of the lane: <c>HandlerFailed</c> for a command, <c>SubscriberFailed</c> for an
+    /// event.</param>
     /// <param name="exception">The handling failure.</param>
     /// <param name="retry">The retry number stamped on the republished delivery.</param>
     public static void LogRetry(
         ILogger logger,
+        string message,
         Exception exception,
         int retry
     )
@@ -128,18 +131,21 @@ internal static class BusLogger
             new PropertyEnricher("Retry", retry),
             new PropertyEnricher("BusDescription", BusLoggerDescriptions.RepublishedToRetry)))
         {
-            logger.LogWarning(exception, "HandlerFailed");
+            logger.LogWarning(exception, message);
         }
     }
 
     /// <summary>Logs a failed handling parked for a delayed retry, with the retry number and its time in the
     /// context.</summary>
     /// <param name="logger">The logger.</param>
+    /// <param name="message">The failure of the lane: <c>HandlerFailed</c> for a command, <c>SubscriberFailed</c> for an
+    /// event.</param>
     /// <param name="exception">The handling failure.</param>
     /// <param name="retry">The retry number stamped on the parked delivery.</param>
     /// <param name="scheduledAt">The UTC time the retry is produced back at.</param>
     public static void LogRetry(
         ILogger logger,
+        string message,
         Exception exception,
         int retry,
         DateTime scheduledAt
@@ -150,7 +156,7 @@ internal static class BusLogger
             new PropertyEnricher("ScheduledAt", scheduledAt),
             new PropertyEnricher("BusDescription", BusLoggerDescriptions.ScheduledToRetry)))
         {
-            logger.LogWarning(exception, "HandlerFailed");
+            logger.LogWarning(exception, message);
         }
     }
 
