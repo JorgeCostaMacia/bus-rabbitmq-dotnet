@@ -41,8 +41,7 @@ public sealed record EventError<TEvent> : IErrorMessage
     /// <summary>Whether the failed message had been redelivered.</summary>
     public bool Redelivered { get; init; }
 
-    /// <summary>The delivery's headers as browsable text — the envelope's binary GUID headers render as
-    /// GUIDs.</summary>
+    /// <summary>The delivery's headers as browsable text — the envelope's GUID headers in their dashed form.</summary>
     public ImmutableList<KeyValuePair<string, string>> Headers { get; init; }
 
     /// <summary>The original event — parked as the JSON that arrived.</summary>

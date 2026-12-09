@@ -38,6 +38,10 @@ Each consumer worker SHALL be an `IHostedLifecycleService` whose `StoppingAsync`
 
 - GIVEN an error lane that observes its token, WHEN `StopAsync` runs with a cancelled token, THEN the delivery has no ack and no nack, and nothing is produced
 
+#### Scenario: The timeout runs out while the default handlers park
+
+- GIVEN the default error or fault handler, WHEN `StopAsync` runs with a cancelled token while it parks the delivery, THEN the handler lets the cancellation out, the delivery has no ack and no nack, and nothing is produced
+
 #### Scenario: The error lane finishes within the timeout
 
 - GIVEN an error lane that runs when the stop begins, WHEN it finishes before the host's shutdown timeout, THEN its verdict settles the delivery on the open channel and the channel closes after it

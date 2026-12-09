@@ -775,6 +775,41 @@ public sealed class CommandWorkerTests
     }
 
     [Fact]
+    public async Task StartAsync_TheGracePeriodRunsOutWhileTheErrorHandlerParks_LeavesItUnackedWithoutNack()
+    {
+        // the real error handler lets the cancellation out instead of reporting Unhandled, which a nack would follow.
+        _handler.Failure = new InvalidOperationException("boom");
+        ConsumerChannelFake channel = new ConsumerChannelFake();
+        CommandWorker<TestCommand, RecordingCommandHandler> worker = Worker(channel);
+        _producer.Stop = () => worker.StopAsync(new CancellationToken(canceled: true));
+
+        await worker.StartAsync(TestContext.Current.CancellationToken);
+        await channel.DeliverAsync(Deliveries.Delivery(new TestCommand("pepe")));
+        await _producer.Stopping!.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        Assert.Empty(channel.Acked);
+        Assert.Empty(channel.Nacked);
+        Assert.Empty(_producer.Produced);
+    }
+
+    [Fact]
+    public async Task StartAsync_TheGracePeriodRunsOutWhileTheFaultHandlerParks_LeavesItUnackedWithoutNack()
+    {
+        // the real fault handler lets the cancellation out instead of reporting Unhandled, which a nack would follow.
+        ConsumerChannelFake channel = new ConsumerChannelFake();
+        CommandWorker<TestCommand, RecordingCommandHandler> worker = Worker(channel);
+        _producer.Stop = () => worker.StopAsync(new CancellationToken(canceled: true));
+
+        await worker.StartAsync(TestContext.Current.CancellationToken);
+        await channel.DeliverAsync(Deliveries.Garbage());
+        await _producer.Stopping!.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        Assert.Empty(channel.Acked);
+        Assert.Empty(channel.Nacked);
+        Assert.Empty(_producer.Produced);
+    }
+
+    [Fact]
     public async Task StopAsync_TheErrorLaneFinishesWithinTheGracePeriod_SettlesTheDelivery()
     {
         // the stop begins while the error lane runs, with time left: the error lane is not cancelled and reaches

@@ -15,6 +15,17 @@ public sealed class TransportHeadersTests
     }
 
     [Fact]
+    public void StripError_AStampedEnvelope_RemovesOnlyTheErrorHeaders()
+    {
+        Dictionary<string, string> headers = Stamp(new InvalidOperationException("boom"));
+        headers["foreign"] = "kept";
+
+        TransportHeaders.StripError(headers);
+
+        Assert.Equal("foreign", Assert.Single(headers).Key);
+    }
+
+    [Fact]
     public void StampError_AShortMessage_StampsItWhole()
     {
         Dictionary<string, string> headers = Stamp(new InvalidOperationException("boom"));

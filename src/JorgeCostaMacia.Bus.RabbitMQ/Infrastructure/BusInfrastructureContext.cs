@@ -25,7 +25,8 @@ internal static class BusInfrastructureContext
     /// <summary>Registers the bus over the application configuration.</summary>
     /// <param name="services">The service collection.</param>
     /// <param name="configuration">The application configuration carrying the <c>Bus:Connection</c> section.</param>
-    /// <param name="producer">Maps the messages this service sends/publishes to their exchanges.</param>
+    /// <param name="producer">Maps the messages this service sends, publishes or consumes to their exchanges: a
+    /// consumer binds its queue to the exchange of this map.</param>
     /// <param name="consumer">Registers this service's handlers and subscribers, or <see langword="null"/> for a
     /// send-only service.</param>
     /// <returns>The same service collection, to allow method chaining.</returns>

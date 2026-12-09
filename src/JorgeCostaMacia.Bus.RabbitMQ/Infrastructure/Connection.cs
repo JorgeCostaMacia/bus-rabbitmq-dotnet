@@ -82,9 +82,10 @@ internal sealed class Connection : Domain.IConnection
     /// <summary>Returns the open connection, opening (or re-opening) it under the gate when needed.</summary>
     private async Task<IConnection> OpenAsync(CancellationToken cancellationToken)
     {
-        if (_connection is { IsOpen: true })
+        // one read of the field: a dispose or a reopen can set it to null between two reads.
+        if (_connection is { IsOpen: true } open)
         {
-            return _connection;
+            return open;
         }
 
         await _gate.WaitAsync(cancellationToken);
@@ -93,9 +94,9 @@ internal sealed class Connection : Domain.IConnection
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
 
-            if (_connection is { IsOpen: true })
+            if (_connection is { IsOpen: true } reopened)
             {
-                return _connection;
+                return reopened;
             }
 
             // a dropped connection that automatic recovery is bringing back: replacing it would cancel that

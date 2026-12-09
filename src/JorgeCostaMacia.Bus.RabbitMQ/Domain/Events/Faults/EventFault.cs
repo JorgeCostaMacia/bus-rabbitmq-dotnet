@@ -34,8 +34,7 @@ public sealed record EventFault : IErrorMessage
     /// <summary>Whether the broken message had been redelivered.</summary>
     public bool Redelivered { get; init; }
 
-    /// <summary>The delivery's headers as best-effort text — the envelope's binary GUID headers render as
-    /// GUIDs.</summary>
+    /// <summary>The delivery's headers as best-effort text — the envelope's GUID headers in their dashed form.</summary>
     public ImmutableList<KeyValuePair<string, string>> Headers { get; init; }
 
     /// <summary>The delivered raw body as text — never deserialized.</summary>

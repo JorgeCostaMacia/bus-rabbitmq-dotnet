@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines the failure headers that a parked or retried delivery carries, so an operator can filter and reinject it, and so no failure can close the connection to the broker.
+Defines the failure headers that a parked delivery carries, so an operator can filter and reinject it, and so no failure can close the connection to the broker.
 
 ## Requirements
 

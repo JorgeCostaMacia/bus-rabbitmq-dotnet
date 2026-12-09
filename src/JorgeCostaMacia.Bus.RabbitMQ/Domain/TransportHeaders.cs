@@ -51,6 +51,13 @@ internal static class TransportHeaders
     /// <summary>The keys whose canonical text is invariant integer digits (the resilience counter).</summary>
     public static readonly ImmutableList<string> IntHeaders = ImmutableList.Create(RetryCount);
 
+    /// <summary>The keys of the failure that a park stamps (<see cref="StampError"/>).</summary>
+    public static readonly ImmutableList<string> ErrorHeaders = ImmutableList.Create(
+        ErrorType,
+        ErrorMessage,
+        ErrorGroupId,
+        ErrorOccurredAt);
+
     /// <summary>Renders a text value to its header text (itself).</summary>
     public static string ToHeader(string value) => value;
 
@@ -103,6 +110,16 @@ internal static class TransportHeaders
         Restamp(headers, ErrorMessage, ToHeader(Cut(error.Message)));
         Restamp(headers, ErrorGroupId, ToHeader(groupId));
         Restamp(headers, ErrorOccurredAt, ToHeader(DateTime.UtcNow.ToString("O")));
+    }
+
+    /// <summary>Removes the failure that a park stamped (<see cref="ErrorHeaders"/>) from the headers.</summary>
+    /// <param name="headers">The headers to clean — typically a clone of an inbound envelope.</param>
+    public static void StripError(IDictionary<string, string> headers)
+    {
+        foreach (string key in ErrorHeaders)
+        {
+            headers.Remove(key);
+        }
     }
 
     /// <summary>Cuts a message to <see cref="MaxErrorMessageLength"/> characters, never between the two halves of a

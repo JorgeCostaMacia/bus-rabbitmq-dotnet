@@ -11,7 +11,8 @@ namespace JorgeCostaMacia.Bus.RabbitMQ.Infrastructure.Consumers.Commands;
 /// <c>.fault</c> over the raw, never-deserialized body, the envelope cloned in the headers with the
 /// failure stamped on top. Runs for a malformed command delivery, and as the relay when the command
 /// error handler could not cope. Reports through <c>Result</c>: <see cref="FaultResult.Parked"/>
-/// acks, <see cref="FaultResult.Unhandled"/> leaves it to redeliver. Never throws for control flow.
+/// acks, <see cref="FaultResult.Unhandled"/> leaves it to redeliver. Only the end of the grace period comes out, as an
+/// <see cref="OperationCanceledException"/>: the worker leaves the delivery unacked, without a nack.
 /// </summary>
 /// <typeparam name="TCommand">The command type.</typeparam>
 /// <typeparam name="TCommandHandler">The command handler it is paired with.</typeparam>
@@ -66,6 +67,11 @@ internal sealed class CommandFaultHandler<TCommand, TCommandHandler> :
             }
 
             Result = FaultResult.Parked;
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            // the grace period ran out: the worker leaves the delivery unacked, without a nack.
+            throw;
         }
         catch (OperationCanceledException)
         {

@@ -9,8 +9,8 @@ namespace JorgeCostaMacia.Bus.RabbitMQ.Domain.Events;
 /// <para>
 /// Delivery is <b>at-least-once</b>: a subscriber may run more than once for the same event — an
 /// un-acked delivery is redelivered, and a retry re-publishes it — and the retry path carries no
-/// ordering guarantee. Subscribers must therefore be <b>idempotent</b> — deduplicate by the message's
-/// id or reconcile by a version (its <c>AggregateOccurredAt</c> can serve as one), never assume a
+/// ordering guarantee. Subscribers must therefore be <b>idempotent</b> — deduplicate by a domain key (a publish that
+/// is retried carries a new message id) or reconcile by a version (its <c>AggregateOccurredAt</c> can serve as one), never assume a
 /// once-only, in-order call.
 /// </para>
 /// </summary>

@@ -235,6 +235,8 @@ internal sealed class Bus : IBus
 
         Dictionary<string, string> headers = inbound.CloneHeaders();
 
+        // a delivery reinjected from a park carries the failure that parked it: the new message does not.
+        TransportHeaders.StripError(headers);
         TransportHeaders.Restamp(headers, TransportHeaders.MessageId, TransportHeaders.ToHeader(messageId));
         TransportHeaders.Restamp(
             headers,

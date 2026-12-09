@@ -49,3 +49,11 @@ When the producer opens a channel for an exchange that the producer configuratio
 #### Scenario: An exchange that is not mapped
 
 - GIVEN a publish to an exchange that the configuration does not map, WHEN the producer opens its channel, THEN it declares nothing
+
+### Requirement: A continuation drops the failure of the delivery
+
+A message sent or published with the transport of a delivery SHALL not carry the `jcm-error-*` headers of that delivery.
+
+#### Scenario: A delivery replayed from a park
+
+- GIVEN a delivery with `jcm-error-type` and `jcm-error-message`, WHEN its handler publishes an event, THEN the event has no `jcm-error-*` header
