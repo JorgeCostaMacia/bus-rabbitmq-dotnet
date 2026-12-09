@@ -2,6 +2,19 @@
 
 Every released version, newest first. Each entry starts with what a consumer of these packages has to do, when there is something, then lists every change that reaches them. Changes to the docs, CI, tests or build alone are not listed. Up to 5.1.1, an entry listed only what to act on, and versions with nothing to act on were not listed.
 
+## [11.0.0](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/compare/v10.0.1...v11.0.0) (2026-12-09)
+
+
+### ⚠ BREAKING CHANGES
+
+* reject two message types mapped to one exchange
+* log a subscriber's retry as SubscriberFailed
+
+### Added
+
+* log a subscriber's retry as SubscriberFailed ([73d895d](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/commit/73d895dacaba138f45c3ffca632b55d3c75e90ca))
+* reject two message types mapped to one exchange ([66aab7b](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/commit/66aab7b071312fb4d3850ecfc276ac2754b5a2ef))
+
 ## [10.0.1](https://github.com/JorgeCostaMacia/bus-rabbitmq-dotnet/compare/v10.0.0...v10.0.1) (2026-12-09)
 
 
