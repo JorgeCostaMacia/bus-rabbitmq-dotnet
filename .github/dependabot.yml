@@ -1,7 +1,9 @@
 # Dependabot: proposes updates as pull requests to main, one grouped pull request per ecosystem and week. The cooldown
 # keeps a 3-day wait, like the package age of build-dotnet. The prefix makes each title a Conventional Commit:
 # `ci(deps): …` for the workflows, which change nothing for consumers, and `fix(deps): …` for
-# Directory.Packages.props, which reaches them through the packages, so it makes a release.
+# Directory.Packages.props, which reaches them through the packages, so it makes a release. The packages that only the
+# tests use come in a group of their own; retitle that pull request to `build(deps): …`, which makes no release,
+# before merging it.
 version: 2
 updates:
   - package-ecosystem: github-actions
@@ -27,7 +29,8 @@ updates:
       prefix: fix
       include: scope
     # Directory.Packages.props keeps Microsoft.Extensions.* on 11.x, and on 10.x for net10.0: a new major comes with
-    # its new target, by hand. A major of RabbitMQ.Client or JorgeCostaMacia.Bus changes the transport, by hand too.
+    # its new target, by hand. A major of RabbitMQ.Client, JorgeCostaMacia.Bus or JorgeCostaMacia.DDD changes the
+    # transport, by hand too.
     # Quartz takes patches only: a minor can change the job store and the misfire and retry handling that the
     # parked retries depend on, so it is a reviewed change.
     ignore:
@@ -37,8 +40,12 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "JorgeCostaMacia.Bus"
         update-types: ["version-update:semver-major"]
+      - dependency-name: "JorgeCostaMacia.DDD.*"
+        update-types: ["version-update:semver-major"]
       - dependency-name: "Quartz*"
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
     groups:
+      tests:
+        patterns: ["xunit*", "Testcontainers*", "Npgsql"]
       packages:
         patterns: ["*"]
